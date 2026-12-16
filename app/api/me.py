@@ -1,0 +1,184 @@
+"""Bootstrap /me endpoint, theme preference, and Telegram avatar proxy."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.common import (
+    VALID_THEMES,
+    compute_date_countdown,
+    serialize_couple,
+    serialize_user,
+)
+from app.auth import get_current_user
+from app.config import settings
+from app.database import get_db
+from app.models import Couple, DailyMood, ImportantDate, User
+from app.services.pet_logic import serialize_pet_state
+
+router = APIRouter(tags=["me"])
+
+# Simple in-memory cache for Telegram avatar bytes: telegram_id -> (expires_ts, bytes, content_type)
+_avatar_cache: dict[int, tuple[float, bytes, str]] = {}
+
+
+class ThemeUpdate(BaseModel):
+    theme: str
+
+
+@router.get("/me")
+async def get_bootstrap(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return complete initial state for the Mini App."""
+    user_data = serialize_user(current_user)
+    if current_user.couple_id is None:
+        return {
+            "user": user_data,
+            "couple": None,
+            "pet": None,
+            "moods": None,
+            "upcoming_dates": [],
+            "bot_username": settings.bot_username,
+        }
+
+    couple_res = await db.execute(select(Couple).where(Couple.id == current_user.couple_id))
+    couple = couple_res.scalar_one_or_none()
+    if couple is None:
+        return {
+            "user": user_data,
+            "couple": None,
+            "pet": None,
+            "moods": None,
+            "upcoming_dates": [],
+            "bot_username": settings.bot_username,
+        }
+
+    couple_data = await serialize_couple(db, couple, current_user)
+    pet_data = await serialize_pet_state(db, couple, current_user)
+    await db.commit()
+
+    # Today's moods
+    today = settings.today_local()
+    mood_res = await db.execute(
+        select(DailyMood).where(
+            DailyMood.couple_id == couple.id,
+            DailyMood.mood_date == today,
+        )
+    )
+    mood_map = {m.user_id: m for m in mood_res.scalars().all()}
+    partner_id = couple_data["partner"]["id"] if couple_data["partner"] else None
+
+    my_mood = mood_map.get(current_user.id)
+    partner_mood = mood_map.get(partner_id) if partner_id else None
+
+    moods_data = {
+        "my_mood": my_mood.mood if my_mood else None,
+        "my_note": my_mood.note if my_mood else None,
+        "partner_mood": partner_mood.mood if partner_mood else None,
+        "partner_note": partner_mood.note if partner_mood else None,
+    }
+
+    # Nearest 3 upcoming important dates
+    dates_res = await db.execute(
+        select(ImportantDate).where(ImportantDate.couple_id == couple.id)
+    )
+    serialized_dates = []
+    for item in dates_res.scalars().all():
+        cd = compute_date_countdown(item.event_date, item.is_recurring, today)
+        serialized_dates.append(
+            {
+                "id": item.id,
+                "title": item.title,
+                "event_date": item.event_date.isoformat(),
+                "is_recurring": item.is_recurring,
+                "category": item.category,
+                "note": item.note,
+                "month_short": cd["month_short"],
+                "day": cd["day"],
+                "status_text": cd["status_text"],
+                "status_kind": cd["status_kind"],
+                "_sort": cd["sort_key"],
+            }
+        )
+    serialized_dates.sort(key=lambda d: d["_sort"])
+    upcoming = [{k: v for k, v in d.items() if k != "_sort"} for d in serialized_dates[:3]]
+
+    return {
+        "user": user_data,
+        "couple": couple_data,
+        "pet": pet_data,
+        "moods": moods_data,
+        "upcoming_dates": upcoming,
+        "bot_username": settings.bot_username,
+    }
+
+
+@router.patch("/me/theme")
+async def update_theme(
+    body: ThemeUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if body.theme not in VALID_THEMES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Неизвестная тема")
+    current_user.theme = body.theme
+    await db.commit()
+    return {"theme": current_user.theme}
+
+
+@router.get("/avatar/{telegram_id}")
+async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Response:
+    """Proxy Telegram profile photo safely without exposing bot token to frontend."""
+    now = time.time()
+    cached = _avatar_cache.get(telegram_id)
+    if cached and cached[0] > now:
+        return Response(
+            content=cached[1],
+            media_type=cached[2],
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    res = await db.execute(select(User).where(User.telegram_id == telegram_id))
+    user = res.scalar_one_or_none()
+    if user is None or not user.avatar_file_id or not settings.bot_token:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            meta_resp = await client.get(
+                f"https://api.telegram.org/bot{settings.bot_token}/getFile",
+                params={"file_id": user.avatar_file_id},
+            )
+            if meta_resp.status_code != 200:
+                raise HTTPException(status_code=404, detail="Avatar fetch failed")
+            file_path = meta_resp.json().get("result", {}).get("file_path")
+            if not file_path:
+                raise HTTPException(status_code=404, detail="Avatar file path missing")
+
+            img_resp = await client.get(
+                f"https://api.telegram.org/file/bot{settings.bot_token}/{file_path}"
+            )
+            if img_resp.status_code != 200:
+                raise HTTPException(status_code=404, detail="Avatar download failed")
+
+            content_type = img_resp.headers.get("content-type", "image/jpeg")
+            data = img_resp.content
+            _avatar_cache[telegram_id] = (now + 3600, data, content_type)
+            return Response(
+                content=data,
+                media_type=content_type,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Avatar unavailable") from exc

@@ -1,0 +1,119 @@
+"""Shared pet endpoints: state, tap-to-feed (30+30), switch species, rename."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.common import require_couple
+from app.auth import get_current_user
+from app.database import get_db
+from app.models import User
+from app.services.notifier import send_telegram_message
+from app.services.pet_logic import (
+    SPECIES_META,
+    VALID_SPECIES,
+    get_or_create_pet,
+    process_pet_tap,
+    serialize_pet_state,
+)
+
+router = APIRouter(prefix="/pet", tags=["pet"])
+
+
+class TapPetRequest(BaseModel):
+    count: int = Field(default=1, ge=1, le=30)
+
+
+class UpdatePetRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    species: str | None = Field(default=None)
+
+
+@router.get("")
+async def get_pet(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    pet_data = await serialize_pet_state(db, couple, current_user)
+    await db.commit()
+    return {"pet": pet_data}
+
+
+@router.post("/tap")
+async def tap_pet(
+    body: TapPetRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    result = await process_pet_tap(db=db, couple=couple, current_user=current_user, count=body.count)
+
+    partner_tg_id = result.pop("partner_telegram_id", None)
+    pet_state = result["pet"]
+
+    if partner_tg_id:
+        if result["both_completed_now"]:
+            msg = (
+                f"Оба партнёра покормили питомца {pet_state['name']} (30/30 от каждого). "
+                f"Огонёк активности: {pet_state['streak_days']} дн."
+            )
+            if result["evolved"]:
+                msg += f" Ваш питомец подрос и стал: {result['new_stage_label']}."
+            background_tasks.add_task(send_telegram_message, partner_tg_id, msg)
+        elif result["user_completed_now"] and not pet_state["partner_done"]:
+            msg = (
+                f"{current_user.display_name} покормил(а) питомца {pet_state['name']} (30/30). "
+                "Остались твои 30 тапов на сегодня, чтобы огонёк активности не погас."
+            )
+            background_tasks.add_task(send_telegram_message, partner_tg_id, msg)
+
+    return result
+
+
+@router.patch("")
+async def update_pet(
+    body: UpdatePetRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    pet = await get_or_create_pet(db, couple.id)
+    species_changed = False
+
+    if body.name is not None:
+        cleaned = body.name.strip()
+        if cleaned:
+            pet.name = cleaned[:64]
+
+    if body.species is not None:
+        sp = body.species.strip().lower()
+        if sp not in VALID_SPECIES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Доступны только ёжик (hedgehog) и медвежонок (bear)",
+            )
+        if pet.species != sp:
+            pet.species = sp
+            species_changed = True
+
+    await db.commit()
+    state = await serialize_pet_state(db, couple, current_user)
+
+    if species_changed:
+        partner = next((m for m in couple.members if m.id != current_user.id), None)
+        if partner is not None:
+            sp_label = SPECIES_META[pet.species]["label"]
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                f"{current_user.display_name} сменил(а) образ вашего питомца {pet.name} на: {sp_label}.",
+            )
+
+    return {"pet": state}

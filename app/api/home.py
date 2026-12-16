@@ -1,0 +1,320 @@
+"""Home section endpoints: shared shopping list and shared to-do list."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.common import require_couple, serialize_user
+from app.auth import get_current_user
+from app.database import get_db
+from app.models import ShoppingItem, TodoItem, User
+
+router = APIRouter(prefix="/home", tags=["home"])
+
+SHOPPING_CATEGORIES = [
+    "Молочное и яйца",
+    "Овощи и фрукты",
+    "Хлеб и выпечка",
+    "Мясо и рыба",
+    "Напитки",
+    "Сладости и снеки",
+    "Бытовое",
+    "Другое",
+]
+
+# Smart keyword-based auto-categorization for quick-add groceries
+CATEGORY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("Молочное и яйца", ("молок", "сыр", "сливк", "творог", "йогурт", "кефир", "масл", "яйц", "сметан")),
+    ("Овощи и фрукты", ("карто", "яблок", "банан", "помид", "томат", "огур", "лук", "морков", "апельс", "лимон", "авокад", "зелен", "салат", "виноград", "клубн", "ягод", "перец", "чеснок")),
+    ("Хлеб и выпечка", ("хлеб", "батон", "булк", "круасс", "лаваш", "торт", "пирог", "печень")),
+    ("Мясо и рыба", ("куриц", "филе", "мяс", "свинин", "говяд", "рыб", "лосос", "кревет", "колбас", "сосиск", "фарш")),
+    ("Напитки", ("вод", "сок", "чай", "кофе", "кола", "лимонад", "компот", "вино")),
+    ("Сладости и снеки", ("шокол", "конфет", "чипс", "орех", "мармелад", "морожен", "зефир", "мёд", "мед")),
+    ("Бытовое", ("мыло", "шампун", "порош", "бумаг", "салфет", "губк", "зубн", "средств", "пакет", "лампоч")),
+]
+
+
+def infer_shopping_category(title: str, explicit: str | None, list_type: str) -> str:
+    if explicit and explicit.strip():
+        return explicit.strip()[:48]
+    if list_type == "other":
+        return "Бытовое"
+    lower = title.lower()
+    for cat, keywords in CATEGORY_KEYWORDS:
+        if any(kw in lower for kw in keywords):
+            return cat
+    return "Другое"
+
+
+class CreateShoppingRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    list_type: str = Field(default="groceries")  # groceries | other
+    category: str | None = Field(default=None, max_length=48)
+
+
+class UpdateShoppingRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    category: str | None = Field(default=None, max_length=48)
+    is_bought: bool | None = None
+
+
+class CreateTodoRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    assigned_to_user_id: int | None = None
+    priority: str = Field(default="normal")  # normal | high
+
+
+class UpdateTodoRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    is_done: bool | None = None
+    assigned_to_user_id: int | None = None
+    clear_assignee: bool = False
+    priority: str | None = None
+
+
+@router.get("")
+async def get_home_data(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
+    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+
+    shop_res = await db.execute(
+        select(ShoppingItem)
+        .where(ShoppingItem.couple_id == couple.id)
+        .order_by(ShoppingItem.is_bought.asc(), ShoppingItem.created_at.desc())
+    )
+    shopping = [
+        {
+            "id": item.id,
+            "title": item.title,
+            "list_type": item.list_type,
+            "category": item.category,
+            "is_bought": item.is_bought,
+            "added_by": members_map.get(item.added_by_user_id),
+        }
+        for item in shop_res.scalars().all()
+    ]
+
+    todo_res = await db.execute(
+        select(TodoItem)
+        .where(TodoItem.couple_id == couple.id)
+        .order_by(TodoItem.is_done.asc(), TodoItem.priority.asc(), TodoItem.created_at.desc())
+    )
+    todos = [
+        {
+            "id": item.id,
+            "title": item.title,
+            "is_done": item.is_done,
+            "priority": item.priority,
+            "assigned_to": members_map.get(item.assigned_to_user_id),
+            "created_by": members_map.get(item.created_by_user_id),
+        }
+        for item in todo_res.scalars().all()
+    ]
+
+    return {
+        "shopping": shopping,
+        "todos": todos,
+        "categories": SHOPPING_CATEGORIES,
+    }
+
+
+@router.post("/shopping", status_code=status.HTTP_201_CREATED)
+async def add_shopping_item(
+    body: CreateShoppingRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    list_type = "other" if body.list_type == "other" else "groceries"
+    title = body.title.strip()[:160]
+    category = infer_shopping_category(title, body.category, list_type)
+
+    item = ShoppingItem(
+        couple_id=couple.id,
+        title=title,
+        list_type=list_type,
+        category=category,
+        added_by_user_id=current_user.id,
+    )
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "list_type": item.list_type,
+            "category": item.category,
+            "is_bought": item.is_bought,
+            "added_by": serialize_user(current_user),
+        }
+    }
+
+
+@router.patch("/shopping/{item_id}")
+async def update_shopping_item(
+    item_id: int,
+    body: UpdateShoppingRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(ShoppingItem).where(
+            ShoppingItem.id == item_id,
+            ShoppingItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Элемент не найден")
+
+    if body.title is not None and body.title.strip():
+        item.title = body.title.strip()[:160]
+    if body.category is not None and body.category.strip():
+        item.category = body.category.strip()[:48]
+    if body.is_bought is not None:
+        item.is_bought = body.is_bought
+
+    await db.commit()
+    await db.refresh(item)
+    return {"item": {"id": item.id, "title": item.title, "category": item.category, "is_bought": item.is_bought}}
+
+
+@router.delete("/shopping/{item_id}")
+async def delete_shopping_item(
+    item_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(ShoppingItem).where(
+            ShoppingItem.id == item_id,
+            ShoppingItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Элемент не найден")
+
+    await db.delete(item)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/shopping/clear-bought")
+async def clear_bought_shopping(
+    list_type: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    stmt = delete(ShoppingItem).where(
+        ShoppingItem.couple_id == couple.id,
+        ShoppingItem.is_bought.is_(True),
+    )
+    if list_type in {"groceries", "other"}:
+        stmt = stmt.where(ShoppingItem.list_type == list_type)
+    await db.execute(stmt)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/todos", status_code=status.HTTP_201_CREATED)
+async def add_todo_item(
+    body: CreateTodoRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    member_ids = {m.id for m in couple.members}
+    assignee_id = body.assigned_to_user_id if body.assigned_to_user_id in member_ids else None
+    priority = "high" if body.priority == "high" else "normal"
+
+    item = TodoItem(
+        couple_id=couple.id,
+        title=body.title.strip()[:200],
+        assigned_to_user_id=assignee_id,
+        priority=priority,
+        created_by_user_id=current_user.id,
+    )
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "is_done": item.is_done,
+            "priority": item.priority,
+            "assigned_to_user_id": item.assigned_to_user_id,
+        }
+    }
+
+
+@router.patch("/todos/{item_id}")
+async def update_todo_item(
+    item_id: int,
+    body: UpdateTodoRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(TodoItem).where(
+            TodoItem.id == item_id,
+            TodoItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Задача не найдена")
+
+    if body.title is not None and body.title.strip():
+        item.title = body.title.strip()[:200]
+    if body.is_done is not None:
+        item.is_done = body.is_done
+    if body.clear_assignee:
+        item.assigned_to_user_id = None
+    elif body.assigned_to_user_id is not None:
+        member_ids = {m.id for m in couple.members}
+        if body.assigned_to_user_id in member_ids:
+            item.assigned_to_user_id = body.assigned_to_user_id
+    if body.priority in {"normal", "high"}:
+        item.priority = body.priority
+
+    await db.commit()
+    await db.refresh(item)
+    return {"item": {"id": item.id, "title": item.title, "is_done": item.is_done, "priority": item.priority}}
+
+
+@router.delete("/todos/{item_id}")
+async def delete_todo_item(
+    item_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(TodoItem).where(
+            TodoItem.id == item_id,
+            TodoItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Задача не найдена")
+
+    await db.delete(item)
+    await db.commit()
+    return {"ok": True}

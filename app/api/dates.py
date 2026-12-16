@@ -1,0 +1,157 @@
+"""Important dates CRUD endpoints with Russian countdowns."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.common import compute_date_countdown, require_couple
+from app.auth import get_current_user
+from app.config import settings
+from app.database import get_db
+from app.models import ImportantDate, User
+
+router = APIRouter(prefix="/dates", tags=["dates"])
+
+VALID_CATEGORIES = {"anniversary", "birthday", "trip", "special"}
+
+
+class CreateDateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=160)
+    event_date: date
+    is_recurring: bool = True
+    category: str = "special"
+    note: str | None = Field(default=None, max_length=300)
+
+
+class UpdateDateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    event_date: date | None = None
+    is_recurring: bool | None = None
+    category: str | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+
+def _serialize_date(item: ImportantDate, today: date) -> dict[str, Any]:
+    cd = compute_date_countdown(item.event_date, item.is_recurring, today)
+    return {
+        "id": item.id,
+        "title": item.title,
+        "event_date": item.event_date.isoformat(),
+        "is_recurring": item.is_recurring,
+        "recurrence_label": "Каждый год" if item.is_recurring else "Разовое событие",
+        "category": item.category,
+        "note": item.note,
+        "month_short": cd["month_short"],
+        "day": cd["day"],
+        "year": cd["year"],
+        "days_until": cd["days_until"],
+        "is_past": cd["is_past"],
+        "status_text": cd["status_text"],
+        "status_kind": cd["status_kind"],
+        "_sort": cd["sort_key"],
+    }
+
+
+@router.get("")
+async def list_dates(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    today = settings.today_local()
+
+    res = await db.execute(select(ImportantDate).where(ImportantDate.couple_id == couple.id))
+    items = [_serialize_date(row, today) for row in res.scalars().all()]
+    items.sort(key=lambda x: x["_sort"])
+    cleaned = [{k: v for k, v in item.items() if k != "_sort"} for item in items]
+    return {"dates": cleaned}
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_date(
+    body: CreateDateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    category = body.category if body.category in VALID_CATEGORIES else "special"
+
+    item = ImportantDate(
+        couple_id=couple.id,
+        title=body.title.strip()[:160],
+        event_date=body.event_date,
+        is_recurring=body.is_recurring,
+        category=category,
+        note=body.note.strip()[:300] if body.note else None,
+        created_by_user_id=current_user.id,
+    )
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    data = _serialize_date(item, settings.today_local())
+    data.pop("_sort", None)
+    return {"date": data}
+
+
+@router.patch("/{date_id}")
+async def update_date(
+    date_id: int,
+    body: UpdateDateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(ImportantDate).where(
+            ImportantDate.id == date_id,
+            ImportantDate.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Дата не найдена")
+
+    if body.title is not None and body.title.strip():
+        item.title = body.title.strip()[:160]
+    if body.event_date is not None:
+        item.event_date = body.event_date
+    if body.is_recurring is not None:
+        item.is_recurring = body.is_recurring
+    if body.category is not None and body.category in VALID_CATEGORIES:
+        item.category = body.category
+    if body.note is not None:
+        item.note = body.note.strip()[:300] or None
+
+    await db.commit()
+    await db.refresh(item)
+    data = _serialize_date(item, settings.today_local())
+    data.pop("_sort", None)
+    return {"date": data}
+
+
+@router.delete("/{date_id}")
+async def delete_date(
+    date_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(ImportantDate).where(
+            ImportantDate.id == date_id,
+            ImportantDate.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Дата не найдена")
+
+    await db.delete(item)
+    await db.commit()
+    return {"ok": True}
