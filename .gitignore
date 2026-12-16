@@ -1,0 +1,26 @@
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local uploads and runtime artifacts
+uploads/*
+!uploads/.gitkeep
+tools/
+*.log
+*.pid
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
