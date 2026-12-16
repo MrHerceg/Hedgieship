@@ -45,10 +45,18 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
         return None, None
 
     logger.info("Starting Cloudflare Quick Tunnel for http://127.0.0.1:%s ...", port)
+    # Use an isolated empty config file so ~/.cloudflared/config.yml from other projects is never loaded
+    isolated_cfg = PROJECT_ROOT / "tools" / "quick_tunnel.yml"
+    isolated_cfg.parent.mkdir(parents=True, exist_ok=True)
+    if not isolated_cfg.exists():
+        isolated_cfg.write_text("# Isolated config for Hedgieship Cloudflare Quick Tunnel\n", encoding="utf-8")
+
     proc = subprocess.Popen(
         [
             binary,
             "tunnel",
+            "--config",
+            str(isolated_cfg),
             "--url",
             f"http://127.0.0.1:{port}",
             "--protocol",
@@ -64,16 +72,20 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
     loop = asyncio.get_running_loop()
     tunnel_url: str | None = None
 
-    def _read_until_url() -> str | None:
+    def _read_until_ready() -> str | None:
         assert proc.stdout is not None
+        found_url: str | None = None
         for line in proc.stdout:
-            match = TRYCLOUDFLARE_RE.search(line)
-            if match:
-                return match.group(0)
-        return None
+            if found_url is None:
+                match = TRYCLOUDFLARE_RE.search(line)
+                if match:
+                    found_url = match.group(0)
+            if found_url and "Registered tunnel connection" in line:
+                return found_url
+        return found_url
 
     try:
-        tunnel_url = await asyncio.wait_for(loop.run_in_executor(None, _read_until_url), timeout=25.0)
+        tunnel_url = await asyncio.wait_for(loop.run_in_executor(None, _read_until_ready), timeout=30.0)
     except asyncio.TimeoutError:
         logger.warning("Timed out waiting for Cloudflare tunnel URL.")
 
