@@ -695,15 +695,16 @@ img {
 
 .code-input {
   flex: 1;
+  min-width: 0;
   height: 48px;
   border-radius: 16px;
   border: 1.5px solid var(--border-strong);
   background: var(--surface-solid);
-  padding: 0 16px;
+  padding: 0 12px;
   font-family: "Nunito", monospace;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   text-align: center;
   outline: none;
@@ -985,20 +986,28 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  max-width: 68%;
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-primary);
   box-shadow: 0 4px 12px rgba(110, 75, 95, 0.06);
+}
+
+.status-pill span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  flex-shrink: 0;
   background: var(--amber);
 }
 
@@ -1453,6 +1462,7 @@ img {
 
 .quick-add-input {
   flex: 1;
+  min-width: 0;
   height: 48px;
   border-radius: 18px;
   background: var(--surface-solid);

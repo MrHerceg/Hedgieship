@@ -110,7 +110,7 @@ async def serialize_pet_state(
         status_label = f"Ждёт {partner.display_name} ({partner_taps}/{TAPS_PER_PARTNER})"
     elif not my_done and partner_done:
         status_key = "waiting_me"
-        status_label = f"{partner.display_name} покормил(а), твоя очередь"
+        status_label = "Ждёт твоих тапов"
     else:
         status_key = "hungry"
         status_label = "Хочет есть"

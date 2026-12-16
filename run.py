@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import uvicorn
@@ -17,7 +18,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from app.bot.handlers import bot_router, configure_bot_ui
 from app.config import PROJECT_ROOT, settings
-from app.database import init_db
+from app.database import engine, init_db
 from app.main import app
 
 logging.basicConfig(
@@ -45,7 +46,15 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
 
     logger.info("Starting Cloudflare Quick Tunnel for http://127.0.0.1:%s ...", port)
     proc = subprocess.Popen(
-        [binary, "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
+        [
+            binary,
+            "tunnel",
+            "--url",
+            f"http://127.0.0.1:{port}",
+            "--protocol",
+            "http2",
+            "--no-autoupdate",
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -67,6 +76,14 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
         tunnel_url = await asyncio.wait_for(loop.run_in_executor(None, _read_until_url), timeout=25.0)
     except asyncio.TimeoutError:
         logger.warning("Timed out waiting for Cloudflare tunnel URL.")
+
+    # Keep draining cloudflared output in a daemon thread so the pipe never blocks
+    def _drain_pipe() -> None:
+        assert proc.stdout is not None
+        for _ in proc.stdout:
+            pass
+
+    threading.Thread(target=_drain_pipe, daemon=True).start()
 
     if tunnel_url:
         settings.webapp_url = tunnel_url
@@ -123,6 +140,7 @@ async def run_all(enable_tunnel: bool, skip_bot: bool) -> None:
     finally:
         if bot is not None:
             await bot.session.close()
+        await engine.dispose()
         if tunnel_proc is not None and tunnel_proc.poll() is None:
             tunnel_proc.terminate()
 
