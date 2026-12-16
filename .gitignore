@@ -16,6 +16,7 @@ venv/
 uploads/*
 !uploads/.gitkeep
 tools/
+tunnel_url.txt
 *.log
 *.pid
 
