@@ -1,0 +1,80 @@
+/* REST API client with Telegram WebApp initData auth and local dev preview support */
+(function () {
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+  function getAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    if (tg && tg.initData) {
+      headers["X-Telegram-Init-Data"] = tg.initData;
+    } else {
+      const params = new URLSearchParams(window.location.search);
+      const devUser = params.get("dev_user") || localStorage.getItem("hedgieship_dev_user");
+      if (devUser) {
+        headers["X-Dev-User-Id"] = devUser;
+      }
+    }
+    return headers;
+  }
+
+  async function request(method, path, body) {
+    const opts = {
+      method,
+      headers: getAuthHeaders(),
+    };
+    if (body !== undefined) {
+      opts.body = JSON.stringify(body);
+    }
+    const resp = await fetch(`/api${path}`, opts);
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (_) {
+      data = null;
+    }
+    if (!resp.ok) {
+      const detail = (data && data.detail) || `Ошибка сервера (${resp.status})`;
+      throw new Error(detail);
+    }
+    return data;
+  }
+
+  window.HedgeAPI = {
+    tg,
+    getMe: () => request("GET", "/me"),
+    setTheme: (theme) => request("PATCH", "/me/theme", { theme }),
+
+    createCouple: (payload) => request("POST", "/couple/create", payload),
+    joinCouple: (code) => request("POST", "/couple/join", { code }),
+    updateCouple: (payload) => request("PATCH", "/couple", payload),
+    leaveCouple: () => request("POST", "/couple/leave"),
+
+    getPet: () => request("GET", "/pet"),
+    tapPet: (count) => request("POST", "/pet/tap", { count }),
+    updatePet: (payload) => request("PATCH", "/pet", payload),
+
+    setMood: (mood, note) => request("POST", "/mood", { mood, note }),
+
+    getDates: () => request("GET", "/dates"),
+    createDate: (payload) => request("POST", "/dates", payload),
+    updateDate: (id, payload) => request("PATCH", `/dates/${id}`, payload),
+    deleteDate: (id) => request("DELETE", `/dates/${id}`),
+
+    getHome: () => request("GET", "/home"),
+    addShopping: (payload) => request("POST", "/home/shopping", payload),
+    updateShopping: (id, payload) => request("PATCH", `/home/shopping/${id}`, payload),
+    deleteShopping: (id) => request("DELETE", `/home/shopping/${id}`),
+    clearBoughtShopping: (listType) =>
+      request("POST", `/home/shopping/clear-bought${listType ? `?list_type=${encodeURIComponent(listType)}` : ""}`),
+
+    addTodo: (payload) => request("POST", "/home/todos", payload),
+    updateTodo: (id, payload) => request("PATCH", `/home/todos/${id}`, payload),
+    deleteTodo: (id) => request("DELETE", `/home/todos/${id}`),
+
+    getWishlist: () => request("GET", "/wishlist"),
+    uploadWishImage: (dataUrl) => request("POST", "/wishlist/upload-image", { data_url: dataUrl }),
+    createWish: (payload) => request("POST", "/wishlist", payload),
+    updateWish: (id, payload) => request("PATCH", `/wishlist/${id}`, payload),
+    reserveWish: (id, reserved) => request("POST", `/wishlist/${id}/reserve`, { reserved }),
+    deleteWish: (id) => request("DELETE", `/wishlist/${id}`),
+  };
+})();

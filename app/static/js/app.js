@@ -1,0 +1,2194 @@
+/* Hedgieship Telegram Mini App — Reactive Pastel SPA (Strictly Zero Emojis) */
+(function () {
+  const API = window.HedgeAPI;
+  const ICONS = window.HedgeIcons;
+  const tg = API.tg;
+
+  const THEMES = [
+    { id: "pearl_rose", label: "Жемчужная роза", colors: ["#c77494", "#efe5fa", "#fae9f0"], bg: "#fcf8fa" },
+    { id: "mint_cream", label: "Мятный крем", colors: ["#5e9e88", "#e5f5ee", "#fceee5"], bg: "#f6fbf8" },
+    { id: "sky_silk", label: "Небесный шёлк", colors: ["#6c8ed4", "#e7effc", "#f2eafb"], bg: "#f6f9fd" },
+    { id: "peach_sunset", label: "Персиковый закат", colors: ["#d47e65", "#fcebe1", "#f8e7ef"], bg: "#fdf8f4" },
+  ];
+
+  const CURRENCIES = [
+    { code: "BYN", label: "BYN (Br)" },
+    { code: "RUB", label: "RUB (₽)" },
+    { code: "USD", label: "USD ($)" },
+    { code: "EUR", label: "EUR (€)" },
+  ];
+
+  const MOOD_LABELS = {
+    great: "Отлично",
+    ok: "Норм",
+    sad: "Грустно",
+  };
+
+  const DATE_CATEGORIES = [
+    { id: "anniversary", label: "Годовщина", badgeClass: "" },
+    { id: "birthday", label: "День рождения", badgeClass: "alt-lavender" },
+    { id: "trip", label: "Поездка", badgeClass: "alt-sage" },
+    { id: "special", label: "Особенное", badgeClass: "alt-amber" },
+  ];
+
+  const state = {
+    user: null,
+    couple: null,
+    pet: null,
+    moods: null,
+    upcomingDates: [],
+    botUsername: "Hedgieship_bot",
+
+    activeTab: "us",
+    homeSubTab: "shopping", // shopping | todos
+    shoppingFilter: "groceries", // groceries | other
+    wishOwnerTab: "mine", // mine | partner
+    onboardingSpecies: "hedgehog",
+
+    homeData: null,
+    wishlistData: null,
+    datesData: null,
+
+    // Optimistic pet tapping queue
+    pendingTaps: 0,
+    tapFlushTimer: null,
+    isFlushingTaps: false,
+  };
+
+  const els = {
+    header: document.getElementById("app-header"),
+    brandMark: document.getElementById("brand-mark-slot"),
+    brandHomeBtn: document.getElementById("brand-home-btn"),
+    headerAvatars: document.getElementById("header-couple-avatars"),
+    headerSettingsBtn: document.getElementById("header-settings-btn"),
+    main: document.getElementById("main-content"),
+    bottomNav: document.getElementById("bottom-nav"),
+    sheetBackdrop: document.getElementById("sheet-backdrop"),
+    sheetPanel: document.getElementById("sheet-panel"),
+    toastContainer: document.getElementById("toast-container"),
+  };
+
+  // =========================================================================
+  // Utilities
+  // =========================================================================
+  function esc(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function haptic(type, value) {
+    try {
+      if (!tg || !tg.HapticFeedback) return;
+      if (type === "impact") tg.HapticFeedback.impactOccurred(value || "light");
+      else if (type === "notify") tg.HapticFeedback.notificationOccurred(value || "success");
+      else if (type === "select") tg.HapticFeedback.selectionChanged();
+    } catch (_) {
+      // Ignore outside Telegram
+    }
+  }
+
+  function showToast(message, celebrate = false) {
+    const el = document.createElement("div");
+    el.className = `toast${celebrate ? " celebrate" : ""}`;
+    el.textContent = message;
+    els.toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = "opacity 0.25s ease, transform 0.25s ease";
+      el.style.opacity = "0";
+      el.style.transform = "translateY(-8px)";
+      setTimeout(() => el.remove(), 260);
+    }, celebrate ? 3200 : 2300);
+  }
+
+  function applyTheme(themeId) {
+    const theme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    document.documentElement.setAttribute("data-theme", theme.id);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme.bg);
+    try {
+      if (tg && tg.setHeaderColor) tg.setHeaderColor(theme.bg);
+      if (tg && tg.setBackgroundColor) tg.setBackgroundColor(theme.bg);
+    } catch (_) {
+      // Older Telegram WebApp clients may ignore custom hex
+    }
+  }
+
+  function renderAvatar(user, extraClass = "") {
+    if (!user) {
+      return `<span class="avatar-circle partner-tint ${extraClass}">?</span>`;
+    }
+    if (user.avatar_url) {
+      return `
+        <span class="avatar-circle ${extraClass}">
+          <img src="${esc(user.avatar_url)}" alt="${esc(user.display_name)}" loading="lazy"
+               onerror="this.parentElement.textContent='${esc(user.initials)}'" />
+        </span>`;
+    }
+    return `<span class="avatar-circle ${extraClass}">${esc(user.initials || "?")}</span>`;
+  }
+
+  function copyText(text, label = "Скопировано") {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => {
+          haptic("notify", "success");
+          showToast(label);
+        },
+        () => fallbackCopy(text, label)
+      );
+    } else {
+      fallbackCopy(text, label);
+    }
+  }
+
+  function fallbackCopy(text, label) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      haptic("notify", "success");
+      showToast(label);
+    } catch (_) {
+      showToast("Не удалось скопировать");
+    }
+    ta.remove();
+  }
+
+  function shareInviteInTelegram(couple) {
+    if (!couple || !couple.invite_link) return;
+    const shareText = `Присоединяйся к нашей паре в Hedgieship! Код приглашения: ${couple.invite_code}`;
+    const shareUrl =
+      `https://t.me/share/url?url=${encodeURIComponent(couple.invite_link)}` +
+      `&text=${encodeURIComponent(shareText)}`;
+    if (tg && tg.openTelegramLink) {
+      tg.openTelegramLink(shareUrl);
+    } else {
+      window.open(shareUrl, "_blank", "noopener");
+    }
+  }
+
+  function openExternalLink(url) {
+    if (!url) return;
+    if (tg && tg.openLink) {
+      tg.openLink(url);
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  function daysWord(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return "день";
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "дня";
+    return "дней";
+  }
+
+  // =========================================================================
+  // Bottom Sheet System
+  // =========================================================================
+  function openSheet(htmlContent, onMount) {
+    els.sheetPanel.innerHTML = `<div class="sheet-handle"></div>${htmlContent}`;
+    els.sheetBackdrop.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+
+    const closeBtn = els.sheetPanel.querySelector("[data-close-sheet]");
+    if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+    if (onMount) onMount(els.sheetPanel);
+  }
+
+  function closeSheet() {
+    els.sheetBackdrop.classList.add("hidden");
+    els.sheetPanel.innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
+  els.sheetBackdrop.addEventListener("click", (ev) => {
+    if (ev.target === els.sheetBackdrop) closeSheet();
+  });
+
+  // =========================================================================
+  // Header & Navigation Setup
+  // =========================================================================
+  function initChrome() {
+    els.brandMark.innerHTML = ICONS.brandHeart;
+    els.headerSettingsBtn.innerHTML = ICONS.settings;
+
+    document.querySelectorAll(".nav-icon[data-icon]").forEach((slot) => {
+      const key = slot.getAttribute("data-icon");
+      slot.innerHTML = ICONS[key] || "";
+    });
+
+    els.brandHomeBtn.addEventListener("click", () => {
+      if (state.couple) switchTab("us");
+    });
+
+    els.headerAvatars.addEventListener("click", () => {
+      if (state.couple) openSettingsSheet();
+    });
+
+    els.headerSettingsBtn.addEventListener("click", () => {
+      if (state.couple) openSettingsSheet();
+    });
+
+    document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.getAttribute("data-tab");
+        if (tab) switchTab(tab);
+      });
+    });
+  }
+
+  function updateHeader() {
+    if (!state.couple) {
+      els.header.classList.add("hidden");
+      els.bottomNav.classList.add("hidden");
+      return;
+    }
+    els.header.classList.remove("hidden");
+    els.bottomNav.classList.remove("hidden");
+    els.headerAvatars.innerHTML = `
+      <span class="avatar-pair-sm">
+        ${renderAvatar(state.couple.me)}
+        ${renderAvatar(state.couple.partner, "partner-tint")}
+      </span>`;
+  }
+
+  async function switchTab(tab) {
+    haptic("select");
+    state.activeTab = tab;
+    document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+    });
+    window.scrollTo({ top: 0, behavior: "instant" });
+
+    if (tab === "us") {
+      renderUsView();
+      refreshBootstrapQuietly();
+    } else if (tab === "home") {
+      renderHomeView();
+      await loadHomeData();
+    } else if (tab === "wishlist") {
+      renderWishlistView();
+      await loadWishlistData();
+    } else if (tab === "dates") {
+      renderDatesView();
+      await loadDatesData();
+    }
+  }
+
+  // =========================================================================
+  // Data Loading
+  // =========================================================================
+  async function loadBootstrap() {
+    try {
+      const data = await API.getMe();
+      state.user = data.user;
+      state.couple = data.couple;
+      state.pet = data.pet;
+      state.moods = data.moods;
+      state.upcomingDates = data.upcoming_dates || [];
+      state.botUsername = data.bot_username || state.botUsername;
+
+      if (state.user && state.user.theme) {
+        applyTheme(state.user.theme);
+      }
+
+      updateHeader();
+      if (!state.couple) {
+        renderOnboardingView();
+      } else {
+        renderActiveTab();
+      }
+    } catch (err) {
+      els.header.classList.add("hidden");
+      els.bottomNav.classList.add("hidden");
+      els.main.innerHTML = `
+        <div class="card empty-state" style="margin-top: 40px;">
+          <div class="empty-state-icon">${ICONS.lock}</div>
+          <h2 class="empty-state-title">Нужен вход через Telegram</h2>
+          <p class="empty-state-desc">${esc(err.message)}</p>
+        </div>`;
+    }
+  }
+
+  async function refreshBootstrapQuietly() {
+    try {
+      const data = await API.getMe();
+      state.user = data.user;
+      state.couple = data.couple;
+      // Preserve optimistic taps if user is actively tapping right now
+      if (state.pendingTaps === 0 && !state.isFlushingTaps) {
+        state.pet = data.pet;
+      }
+      state.moods = data.moods;
+      state.upcomingDates = data.upcoming_dates || [];
+      updateHeader();
+      if (state.activeTab === "us" && state.couple && state.pendingTaps === 0) {
+        renderUsView();
+      }
+    } catch (_) {
+      // Quiet background refresh
+    }
+  }
+
+  async function loadHomeData() {
+    try {
+      state.homeData = await API.getHome();
+      if (state.activeTab === "home") renderHomeView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadWishlistData() {
+    try {
+      state.wishlistData = await API.getWishlist();
+      if (state.activeTab === "wishlist") renderWishlistView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadDatesData() {
+    try {
+      const res = await API.getDates();
+      state.datesData = res.dates || [];
+      state.upcomingDates = state.datesData.slice(0, 3);
+      if (state.activeTab === "dates") renderDatesView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderActiveTab() {
+    if (!state.couple) {
+      renderOnboardingView();
+      return;
+    }
+    if (state.activeTab === "us") renderUsView();
+    else if (state.activeTab === "home") renderHomeView();
+    else if (state.activeTab === "wishlist") renderWishlistView();
+    else if (state.activeTab === "dates") renderDatesView();
+  }
+
+  // =========================================================================
+  // 1. Onboarding View (Create Couple or Enter Invite Code)
+  // =========================================================================
+  function renderOnboardingView() {
+    const sp = state.onboardingSpecies;
+    els.main.innerHTML = `
+      <section class="onboarding-wrap page-enter">
+        <div class="card onboarding-hero">
+          <div class="onboarding-art-wrap">
+            <img src="/static/assets/pets/welcome_duo.png" alt="Ёжик и медвежонок" class="onboarding-art" />
+          </div>
+          <h1 class="onboarding-title">Hedgieship</h1>
+          <p class="onboarding-desc">
+            Нежное пространство для вашей пары: общий питомец, огонёк активности, вишлист подарков, важные даты и домашние списки.
+          </p>
+
+          <div class="pet-choice-grid" style="margin-top: 20px;">
+            <button type="button" class="pet-choice-card ${sp === "hedgehog" ? "selected" : ""}" data-pick-species="hedgehog">
+              <img src="/static/assets/pets/hedgehog_baby.png" alt="Ёжик" />
+              <span class="pet-choice-name">Ёжик</span>
+              <span class="pet-choice-sub">Уютный хранитель</span>
+            </button>
+            <button type="button" class="pet-choice-card ${sp === "bear" ? "selected" : ""}" data-pick-species="bear">
+              <img src="/static/assets/pets/bear_baby.png" alt="Медвежонок" />
+              <span class="pet-choice-name">Медвежонок</span>
+              <span class="pet-choice-sub">Ласковый спутник</span>
+            </button>
+          </div>
+
+          <button id="btn-create-couple" type="button" class="btn btn-primary btn-block">
+            ${ICONS.heartFilled}
+            <span>Создать пару и получить код</span>
+          </button>
+
+          <div class="divider-label">или введите код партнёра</div>
+
+          <form id="join-couple-form" class="code-input-row">
+            <input
+              id="join-code-input"
+              type="text"
+              class="code-input"
+              placeholder="КОД ПАРЫ"
+              maxlength="12"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn btn-outline">Войти</button>
+          </form>
+        </div>
+      </section>
+    `;
+
+    els.main.querySelectorAll("[data-pick-species]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.onboardingSpecies = btn.getAttribute("data-pick-species");
+        renderOnboardingView();
+      });
+    });
+
+    const createBtn = document.getElementById("btn-create-couple");
+    createBtn.addEventListener("click", async () => {
+      createBtn.disabled = true;
+      try {
+        const res = await API.createCouple({ pet_species: state.onboardingSpecies });
+        state.couple = res.couple;
+        state.pet = res.pet;
+        haptic("notify", "success");
+        showToast("Пара создана! Отправьте код вашей половинке", true);
+        updateHeader();
+        await loadBootstrap();
+      } catch (err) {
+        showToast(err.message);
+        createBtn.disabled = false;
+      }
+    });
+
+    const joinForm = document.getElementById("join-couple-form");
+    joinForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const input = document.getElementById("join-code-input");
+      const code = (input.value || "").trim();
+      if (!code) return;
+      try {
+        const res = await API.joinCouple(code);
+        state.couple = res.couple;
+        state.pet = res.pet;
+        haptic("notify", "success");
+        showToast("Вы объединились в пару!", true);
+        updateHeader();
+        await loadBootstrap();
+      } catch (err) {
+        haptic("notify", "error");
+        showToast(err.message);
+      }
+    });
+  }
+
+  // =========================================================================
+  // 2. Us (Main) Tab — Couple Card + Shared Pet + Mood + Upcoming Dates
+  // =========================================================================
+  function renderUsView() {
+    const couple = state.couple;
+    const pet = state.pet;
+    if (!couple || !pet) return;
+
+    const myTaps = Math.min(pet.taps_target_per_partner, pet.my_taps);
+    const totalSegs = 20;
+    const filledSegs = Math.round((myTaps / pet.taps_target_per_partner) * totalSegs);
+    const segmentsHtml = Array.from({ length: totalSegs }, (_, idx) =>
+      `<span class="tap-seg ${idx < filledSegs ? "filled" : ""}"></span>`
+    ).join("");
+
+    const xpPct = Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100));
+    const species = pet.species === "bear" ? "bear" : "hedgehog";
+    const myMood = state.moods ? state.moods.my_mood : null;
+    const partnerMood = state.moods ? state.moods.partner_mood : null;
+
+    const daysTileHtml =
+      couple.days_together !== null
+        ? `
+          <button type="button" class="stat-tile" id="tile-start-date">
+            <span class="stat-tile-value">${couple.days_together}</span>
+            <span class="stat-tile-label">${daysWord(couple.days_together)} вместе</span>
+          </button>`
+        : `
+          <button type="button" class="stat-tile dashed" id="tile-start-date">
+            <span class="stat-tile-value" style="color: var(--accent);">+</span>
+            <span class="stat-tile-label">Дата начала</span>
+          </button>`;
+
+    const inviteBannerHtml = !couple.is_complete
+      ? `
+        <div class="card invite-banner">
+          <div class="invite-banner-top">
+            <div>
+              <div style="font-weight: 800; font-size: 14.5px;">Пригласите вашу половинку</div>
+              <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">
+                Отправьте код или ссылку партнёру
+              </div>
+            </div>
+            <span class="invite-code-pill">${esc(couple.invite_code)}</span>
+          </div>
+          <div class="invite-banner-actions">
+            <button type="button" class="btn btn-soft btn-sm" style="flex: 1;" id="btn-copy-code">
+              ${ICONS.copy}
+              <span>Скопировать</span>
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1;" id="btn-share-code">
+              ${ICONS.share}
+              <span>Отправить</span>
+            </button>
+          </div>
+        </div>`
+      : "";
+
+    const partnerMoodHtml = couple.partner
+      ? partnerMood
+        ? `
+          <div class="partner-mood-row">
+            ${renderAvatar(couple.partner, "mini-dot-avatar partner-tint")}
+            <span>${esc(couple.partner.display_name)}:</span>
+            <span class="partner-mood-chip">
+              <img src="/static/assets/moods/${species}_${partnerMood}.png" alt="${esc(MOOD_LABELS[partnerMood] || "")}" />
+              <span>${esc(MOOD_LABELS[partnerMood] || "")}</span>
+            </span>
+          </div>`
+        : `
+          <div class="partner-mood-row">
+            ${renderAvatar(couple.partner, "mini-dot-avatar partner-tint")}
+            <span>${esc(couple.partner.display_name)}: пока без отметки сегодня</span>
+          </div>`
+      : "";
+
+    const upcomingHtml =
+      state.upcomingDates.length > 0
+        ? `
+          <div class="card" style="padding: 16px;">
+            <div class="card-header-row" style="margin-bottom: 10px; align-items: center;">
+              <h3 class="mood-card-title" style="margin: 0;">Ближайшие даты</h3>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-go-dates">Все даты</button>
+            </div>
+            ${state.upcomingDates
+              .map(
+                (d, idx) => `
+                <div class="date-card" style="margin-bottom: ${idx === state.upcomingDates.length - 1 ? 0 : 8}px; box-shadow: none; background: var(--surface-soft);">
+                  <div class="date-badge ${getDateBadgeClass(d.category)}" style="width: 48px; height: 48px; border-radius: 15px;">
+                    <span class="date-badge-month">${esc(d.month_short)}</span>
+                    <span class="date-badge-day" style="font-size: 18px;">${d.day}</span>
+                  </div>
+                  <div class="date-info" data-jump-dates>
+                    <div class="date-title">${esc(d.title)}</div>
+                    <div class="date-sub">${d.is_recurring ? "Каждый год" : "Разовое событие"}</div>
+                  </div>
+                  <span class="date-countdown ${esc(d.status_kind)}">${esc(d.status_text)}</span>
+                </div>`
+              )
+              .join("")}
+          </div>`
+        : "";
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <!-- Couple Header Card -->
+        <div class="card couple-card">
+          <button type="button" class="couple-card-edit" id="btn-edit-couple-inline" aria-label="Редактировать пару">
+            ${ICONS.edit}
+          </button>
+          <div class="couple-avatars-stage">
+            ${renderAvatar(couple.me)}
+            <span class="couple-heart-bridge">${ICONS.heartFilled}</span>
+            ${renderAvatar(couple.partner, "partner-tint")}
+          </div>
+          <h2 class="couple-name-title">${esc(couple.name)}</h2>
+          <div class="couple-stats-grid">
+            ${daysTileHtml}
+            <button type="button" class="stat-tile" id="tile-wishes">
+              <span class="stat-tile-value">${couple.stats.wishes_count}</span>
+              <span class="stat-tile-label">Желаний</span>
+            </button>
+            <button type="button" class="stat-tile" id="tile-todos">
+              <span class="stat-tile-value">${couple.stats.open_todos_count + couple.stats.open_shopping_count}</span>
+              <span class="stat-tile-label">Для дома</span>
+            </button>
+          </div>
+        </div>
+
+        ${inviteBannerHtml}
+
+        <!-- Shared Pet Card -->
+        <div class="card pet-card">
+          <div class="pet-header">
+            <div>
+              <div class="pet-title-row">
+                <h2 class="pet-name" id="pet-name-label">${esc(pet.name)}</h2>
+                <button type="button" class="inline-edit-btn" id="btn-rename-pet" aria-label="Переименовать питомца">
+                  ${ICONS.edit}
+                </button>
+              </div>
+              <div class="pet-meta" id="pet-meta-label">
+                ${esc(pet.stage_label)} · уровень ${pet.level} · ${esc(pet.species_label)}
+              </div>
+            </div>
+            <div class="streak-badge ${pet.streak_days > 0 ? "lit" : ""}" id="pet-streak-badge" title="Огонёк активности">
+              ${ICONS.flame}
+              <span id="pet-streak-text">${pet.streak_days} дн.</span>
+            </div>
+          </div>
+
+          <div class="pet-stage" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
+            <div class="pet-stage-top">
+              <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
+                <span class="status-dot"></span>
+                <span id="pet-status-text">${esc(pet.status_label)}</span>
+              </div>
+              <button type="button" class="switch-pet-btn" id="btn-switch-pet">
+                ${ICONS.swap}
+                <span>Сменить</span>
+              </button>
+            </div>
+
+            <div class="pet-avatar-zone">
+              <div class="pet-shadow-oval"></div>
+              <img
+                src="${esc(pet.image_url)}"
+                alt="${esc(pet.name)}"
+                id="pet-sprite-img"
+                class="pet-sprite"
+              />
+            </div>
+
+            <div class="tap-meter-pill">
+              <span class="tap-meter-check ${pet.my_done ? "" : "hidden"}" id="pet-meter-check">${ICONS.check}</span>
+              <div class="tap-segments" id="pet-tap-segments">${segmentsHtml}</div>
+              <span class="tap-meter-text" id="pet-tap-counter">${myTaps}/${pet.taps_target_per_partner}</span>
+            </div>
+
+            <div class="tap-fx-layer" id="tap-fx-layer"></div>
+          </div>
+
+          <div class="partner-feed-row">
+            <div class="partner-feed-chip ${pet.my_done ? "done" : ""}" id="chip-my-feed">
+              <span class="partner-feed-who">
+                ${renderAvatar(couple.me, "mini-dot-avatar")}
+                <span>Ты</span>
+              </span>
+              <span id="chip-my-count">${myTaps}/${pet.taps_target_per_partner}</span>
+            </div>
+            <div class="partner-feed-chip ${pet.partner_done ? "done" : ""}" id="chip-partner-feed">
+              <span class="partner-feed-who">
+                ${renderAvatar(couple.partner, "mini-dot-avatar partner-tint")}
+                <span>${esc(couple.partner ? couple.partner.display_name : "Партнёр")}</span>
+              </span>
+              <span id="chip-partner-count">
+                ${couple.partner ? `${pet.partner_taps}/${pet.taps_target_per_partner}` : "ждём"}
+              </span>
+            </div>
+          </div>
+
+          <div class="xp-block">
+            <div class="xp-label-row">
+              <span id="xp-next-label">Опыт до ${pet.level + 1} уровня</span>
+              <span class="xp-numbers" id="xp-numbers-label">${pet.xp} / ${pet.xp_needed} XP</span>
+            </div>
+            <div class="xp-track">
+              <div class="xp-fill" id="xp-fill-bar" style="width: ${xpPct}%;"></div>
+            </div>
+          </div>
+
+          <p class="pet-hint-note">
+            Нажимай на питомца 30 раз в день от каждого партнёра — он растёт и хранит ваш огонёк.
+          </p>
+        </div>
+
+        <!-- Mood Check-in Card -->
+        <div class="card">
+          <h3 class="mood-card-title">Как ты сегодня?</h3>
+          <div class="mood-options">
+            ${["great", "ok", "sad"]
+              .map(
+                (m) => `
+                <button type="button" class="mood-btn mood-${m} ${myMood === m ? "active" : ""}" data-set-mood="${m}">
+                  <img src="/static/assets/moods/${species}_${m}.png" alt="${esc(MOOD_LABELS[m])}" />
+                  <span>${esc(MOOD_LABELS[m])}</span>
+                </button>`
+              )
+              .join("")}
+          </div>
+          ${partnerMoodHtml}
+        </div>
+
+        ${upcomingHtml}
+      </section>
+    `;
+
+    // Event bindings for Us view
+    document.getElementById("btn-edit-couple-inline").addEventListener("click", openSettingsSheet);
+    document.getElementById("tile-start-date").addEventListener("click", openSettingsSheet);
+    document.getElementById("tile-wishes").addEventListener("click", () => switchTab("wishlist"));
+    document.getElementById("tile-todos").addEventListener("click", () => switchTab("home"));
+
+    const copyBtn = document.getElementById("btn-copy-code");
+    if (copyBtn) copyBtn.addEventListener("click", () => copyText(couple.invite_code, "Код приглашения скопирован"));
+    const shareBtn = document.getElementById("btn-share-code");
+    if (shareBtn) shareBtn.addEventListener("click", () => shareInviteInTelegram(couple));
+
+    document.getElementById("btn-rename-pet").addEventListener("click", openPetCustomizeSheet);
+    document.getElementById("btn-switch-pet").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openPetCustomizeSheet();
+    });
+
+    const stage = document.getElementById("pet-tap-stage");
+    stage.addEventListener("click", handlePetTap);
+
+    els.main.querySelectorAll("[data-set-mood]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mood = btn.getAttribute("data-set-mood");
+        haptic("select");
+        try {
+          const res = await API.setMood(mood, null);
+          state.moods = res.moods;
+          renderUsView();
+          showToast(`Настроение отмечено: ${MOOD_LABELS[mood]}`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    const goDates = document.getElementById("btn-go-dates");
+    if (goDates) goDates.addEventListener("click", () => switchTab("dates"));
+    els.main.querySelectorAll("[data-jump-dates]").forEach((el) => {
+      el.addEventListener("click", () => switchTab("dates"));
+    });
+  }
+
+  // =========================================================================
+  // Pet Tapping Engine (Smooth 60fps Optimistic UI + Batched Server Sync)
+  // =========================================================================
+  function handlePetTap(ev) {
+    if (ev.target.closest("#btn-switch-pet")) return;
+    const pet = state.pet;
+    if (!pet) return;
+
+    const stage = document.getElementById("pet-tap-stage");
+    const fxLayer = document.getElementById("tap-fx-layer");
+    const sprite = document.getElementById("pet-sprite-img");
+
+    // Calculate tap position relative to stage
+    const rect = stage.getBoundingClientRect();
+    const x = ev.clientX ? ev.clientX - rect.left : rect.width / 2;
+    const y = ev.clientY ? ev.clientY - rect.top : rect.height / 2;
+
+    // Bounce animation
+    sprite.classList.remove("tapped");
+    void sprite.offsetWidth;
+    sprite.classList.add("tapped");
+
+    // Spawn ripple + pastel SVG heart/sparkle particle
+    spawnTapFX(fxLayer, x, y, pet.my_taps < pet.taps_target_per_partner);
+
+    if (pet.my_taps >= pet.taps_target_per_partner) {
+      haptic("impact", "soft");
+      if (!pet.both_done && pet.has_partner) {
+        showToast(`Твои 30/30 готовы! Ждём тапы ${pet.partner_name}`);
+      } else if (pet.both_done) {
+        showToast(`${pet.name} уже сыт и доволен сегодня`);
+      }
+      return;
+    }
+
+    haptic("impact", "light");
+    pet.my_taps = Math.min(pet.taps_target_per_partner, pet.my_taps + 1);
+    if (pet.my_taps >= pet.taps_target_per_partner) {
+      pet.my_done = true;
+    }
+    state.pendingTaps += 1;
+
+    updatePetMeterDOM();
+
+    clearTimeout(state.tapFlushTimer);
+    if (pet.my_taps >= pet.taps_target_per_partner) {
+      flushPendingTaps();
+    } else {
+      state.tapFlushTimer = setTimeout(flushPendingTaps, 260);
+    }
+  }
+
+  function spawnTapFX(layer, x, y, showPlus) {
+    if (!layer) return;
+    const ripple = document.createElement("span");
+    ripple.className = "tap-ripple";
+    ripple.style.left = `${x}px`;
+    ripple.style.top = `${y}px`;
+    layer.appendChild(ripple);
+    setTimeout(() => ripple.remove(), 520);
+
+    const particle = document.createElement("span");
+    const isSparkle = Math.random() > 0.65;
+    particle.className = `tap-particle${isSparkle ? " sparkle" : ""}`;
+    particle.style.left = `${x}px`;
+    particle.style.top = `${y - 8}px`;
+    particle.style.setProperty("--drift", `${Math.round((Math.random() - 0.5) * 44)}px`);
+    particle.innerHTML = `${isSparkle ? ICONS.sparkleFilled : ICONS.heartFilled}${showPlus ? "<span>+1</span>" : ""}`;
+    layer.appendChild(particle);
+    setTimeout(() => particle.remove(), 880);
+  }
+
+  function updatePetMeterDOM() {
+    const pet = state.pet;
+    if (!pet) return;
+    const myTaps = Math.min(pet.taps_target_per_partner, pet.my_taps);
+    const totalSegs = 20;
+    const filledSegs = Math.round((myTaps / pet.taps_target_per_partner) * totalSegs);
+
+    const segWrap = document.getElementById("pet-tap-segments");
+    if (segWrap) {
+      const segs = segWrap.children;
+      for (let i = 0; i < segs.length; i++) {
+        segs[i].classList.toggle("filled", i < filledSegs);
+      }
+    }
+    const counter = document.getElementById("pet-tap-counter");
+    if (counter) counter.textContent = `${myTaps}/${pet.taps_target_per_partner}`;
+    const myChipCount = document.getElementById("chip-my-count");
+    if (myChipCount) myChipCount.textContent = `${myTaps}/${pet.taps_target_per_partner}`;
+    const myChip = document.getElementById("chip-my-feed");
+    if (myChip) myChip.classList.toggle("done", myTaps >= pet.taps_target_per_partner);
+    const meterCheck = document.getElementById("pet-meter-check");
+    if (meterCheck) meterCheck.classList.toggle("hidden", myTaps < pet.taps_target_per_partner);
+  }
+
+  async function flushPendingTaps() {
+    if (state.isFlushingTaps || state.pendingTaps <= 0) return;
+    const countToSend = state.pendingTaps;
+    state.pendingTaps = 0;
+    state.isFlushingTaps = true;
+
+    try {
+      const res = await API.tapPet(countToSend);
+      const serverPet = res.pet;
+      // Preserve any new optimistic taps tapped during network flight
+      const extraLocalTaps = state.pendingTaps;
+      state.pet = {
+        ...serverPet,
+        my_taps: Math.min(serverPet.taps_target_per_partner, serverPet.my_taps + extraLocalTaps),
+      };
+
+      // Update live XP, streak, status, sprite without full disruptive re-render
+      syncPetCardDOM();
+
+      if (res.evolved) {
+        haptic("notify", "success");
+        showToast(`Ура! ${serverPet.name} повзрослел и стал: ${res.new_stage_label}`, true);
+      } else if (res.leveled_up) {
+        haptic("notify", "success");
+        showToast(`Новый уровень! ${serverPet.name} достиг ${serverPet.level} уровня`, true);
+      } else if (res.both_completed_now) {
+        haptic("notify", "success");
+        showToast(`Оба партнёра покормили питомца! Огонёк: ${serverPet.streak_days} дн.`, true);
+      } else if (res.user_completed_now) {
+        haptic("notify", "success");
+        showToast(
+          serverPet.has_partner
+            ? `Твои 30/30 готовы! Остались тапы ${serverPet.partner_name}`
+            : "Твои 30/30 готовы! Питомец получил опыт",
+          true
+        );
+      }
+    } catch (err) {
+      showToast(err.message);
+      await refreshBootstrapQuietly();
+    } finally {
+      state.isFlushingTaps = false;
+      if (state.pendingTaps > 0) {
+        flushPendingTaps();
+      }
+    }
+  }
+
+  function syncPetCardDOM() {
+    const pet = state.pet;
+    if (!pet || state.activeTab !== "us") return;
+
+    updatePetMeterDOM();
+    const metaEl = document.getElementById("pet-meta-label");
+    if (metaEl) metaEl.textContent = `${pet.stage_label} · уровень ${pet.level} · ${pet.species_label}`;
+
+    const streakBadge = document.getElementById("pet-streak-badge");
+    const streakText = document.getElementById("pet-streak-text");
+    if (streakBadge) streakBadge.classList.toggle("lit", pet.streak_days > 0);
+    if (streakText) streakText.textContent = `${pet.streak_days} дн.`;
+
+    const statusPill = document.getElementById("pet-status-pill");
+    const statusText = document.getElementById("pet-status-text");
+    if (statusPill) statusPill.className = `status-pill ${pet.status_key}`;
+    if (statusText) statusText.textContent = pet.status_label;
+
+    const sprite = document.getElementById("pet-sprite-img");
+    if (sprite && sprite.getAttribute("src") !== pet.image_url) {
+      sprite.setAttribute("src", pet.image_url);
+    }
+
+    const xpPct = Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100));
+    const xpNext = document.getElementById("xp-next-label");
+    const xpNums = document.getElementById("xp-numbers-label");
+    const xpBar = document.getElementById("xp-fill-bar");
+    if (xpNext) xpNext.textContent = `Опыт до ${pet.level + 1} уровня`;
+    if (xpNums) xpNums.textContent = `${pet.xp} / ${pet.xp_needed} XP`;
+    if (xpBar) xpBar.style.width = `${xpPct}%`;
+
+    const partnerChip = document.getElementById("chip-partner-feed");
+    const partnerCount = document.getElementById("chip-partner-count");
+    if (partnerChip) partnerChip.classList.toggle("done", pet.partner_done);
+    if (partnerCount && pet.has_partner) {
+      partnerCount.textContent = `${pet.partner_taps}/${pet.taps_target_per_partner}`;
+    }
+  }
+
+  function openPetCustomizeSheet() {
+    const pet = state.pet;
+    if (!pet) return;
+    let selectedSpecies = pet.species;
+    const stage = pet.stage || "baby";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Ваш питомец</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <p style="margin: 0 0 12px; font-size: 13.5px; color: var(--text-secondary);">
+          Вы можете менять вид питомца в любой момент — уровень, опыт и огонёк активности сохранятся.
+        </p>
+
+        <div class="pet-choice-grid" style="margin-top: 6px;">
+          <button type="button" class="pet-choice-card ${selectedSpecies === "hedgehog" ? "selected" : ""}" data-sheet-species="hedgehog">
+            <img src="/static/assets/pets/hedgehog_${stage}.png" alt="Ёжик" />
+            <span class="pet-choice-name">Ёжик</span>
+            <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
+          </button>
+          <button type="button" class="pet-choice-card ${selectedSpecies === "bear" ? "selected" : ""}" data-sheet-species="bear">
+            <img src="/static/assets/pets/bear_${stage}.png" alt="Медвежонок" />
+            <span class="pet-choice-name">Медвежонок</span>
+            <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
+          </button>
+        </div>
+
+        <form id="pet-customize-form">
+          <div class="field">
+            <label class="field-label" for="pet-name-input">Имя питомца</label>
+            <input id="pet-name-input" class="field-input" type="text" maxlength="64" value="${esc(pet.name)}" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
+        </form>
+      `,
+      (panel) => {
+        panel.querySelectorAll("[data-sheet-species]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            haptic("select");
+            selectedSpecies = btn.getAttribute("data-sheet-species");
+            panel.querySelectorAll("[data-sheet-species]").forEach((b) => {
+              b.classList.toggle("selected", b.getAttribute("data-sheet-species") === selectedSpecies);
+            });
+          });
+        });
+
+        panel.querySelector("#pet-customize-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const nameVal = panel.querySelector("#pet-name-input").value.trim();
+          try {
+            const res = await API.updatePet({ name: nameVal || pet.name, species: selectedSpecies });
+            state.pet = res.pet;
+            haptic("notify", "success");
+            closeSheet();
+            renderUsView();
+            showToast("Питомец обновлён");
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // 3. Home Tab (Shopping List & Shared To-Do List)
+  // =========================================================================
+  function renderHomeView() {
+    const sub = state.homeSubTab;
+    const data = state.homeData;
+
+    let bodyHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем списки...</p></div>`;
+
+    if (data) {
+      if (sub === "shopping") {
+        const filtered = (data.shopping || []).filter((i) => i.list_type === state.shoppingFilter);
+        const activeItems = filtered.filter((i) => !i.is_bought);
+        const boughtItems = filtered.filter((i) => i.is_bought);
+
+        // Group active items by category
+        const groups = new Map();
+        activeItems.forEach((item) => {
+          const cat = item.category || "Другое";
+          if (!groups.has(cat)) groups.set(cat, []);
+          groups.get(cat).push(item);
+        });
+
+        const groupedHtml = Array.from(groups.entries())
+          .map(
+            ([cat, items]) => `
+            <div class="category-group">
+              <div class="category-label">${esc(cat)}</div>
+              <div class="card list-card">
+                ${items.map((item) => renderShoppingRow(item)).join("")}
+              </div>
+            </div>`
+          )
+          .join("");
+
+        const boughtHtml =
+          boughtItems.length > 0
+            ? `
+            <div class="category-group" style="margin-top: 16px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px;">
+                <span class="category-label" style="margin: 0;">Куплено (${boughtItems.length})</span>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-clear-bought" style="height: 28px; padding: 0 11px; font-size: 12px;">
+                  Очистить
+                </button>
+              </div>
+              <div class="card list-card">
+                ${boughtItems.map((item) => renderShoppingRow(item)).join("")}
+              </div>
+            </div>`
+            : "";
+
+        bodyHtml = `
+          <div class="filter-pills-row">
+            <button type="button" class="filter-pill ${state.shoppingFilter === "groceries" ? "active" : ""}" data-shop-filter="groceries">
+              Продукты
+            </button>
+            <button type="button" class="filter-pill ${state.shoppingFilter === "other" ? "active" : ""}" data-shop-filter="other">
+              Другие покупки
+            </button>
+          </div>
+
+          <form id="quick-shopping-form" class="quick-add-form">
+            <input
+              id="quick-shopping-input"
+              class="quick-add-input"
+              type="text"
+              placeholder="${state.shoppingFilter === "groceries" ? "Добавить молоко, сыр, фрукты..." : "Добавить покупку для дома..."}"
+              maxlength="160"
+              required
+            />
+            <button type="submit" class="quick-add-submit" aria-label="Добавить">${ICONS.plus}</button>
+          </form>
+
+          ${
+            activeItems.length === 0 && boughtItems.length === 0
+              ? `
+                <div class="card empty-state">
+                  <div class="empty-state-icon">${ICONS.cart}</div>
+                  <h3 class="empty-state-title">Список покупок пуст</h3>
+                  <p class="empty-state-desc">Добавьте первый пункт сверху — категория определится автоматически.</p>
+                </div>`
+              : `${groupedHtml}${boughtHtml}`
+          }
+        `;
+      } else {
+        const todos = data.todos || [];
+        const openTodos = todos.filter((t) => !t.is_done);
+        const doneTodos = todos.filter((t) => t.is_done);
+
+        bodyHtml = `
+          <form id="quick-todo-form" class="quick-add-form">
+            <input
+              id="quick-todo-input"
+              class="quick-add-input"
+              type="text"
+              placeholder="Добавить общее дело..."
+              maxlength="200"
+              required
+            />
+            <button type="submit" class="quick-add-submit" aria-label="Добавить">${ICONS.plus}</button>
+          </form>
+
+          ${
+            todos.length === 0
+              ? `
+                <div class="card empty-state">
+                  <div class="empty-state-icon">${ICONS.checklist}</div>
+                  <h3 class="empty-state-title">Пока нет задач</h3>
+                  <p class="empty-state-desc">Записывайте общие дела, планы и поручения для вашей пары.</p>
+                </div>`
+              : `
+                ${
+                  openTodos.length > 0
+                    ? `<div class="category-group">
+                        <div class="category-label">Активные (${openTodos.length})</div>
+                        <div class="card list-card">${openTodos.map((t) => renderTodoRow(t)).join("")}</div>
+                      </div>`
+                    : ""
+                }
+                ${
+                  doneTodos.length > 0
+                    ? `<div class="category-group">
+                        <div class="category-label">Выполнено (${doneTodos.length})</div>
+                        <div class="card list-card">${doneTodos.map((t) => renderTodoRow(t)).join("")}</div>
+                      </div>`
+                    : ""
+                }`
+          }
+        `;
+      }
+    }
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Дом</h1>
+            <p class="page-subtitle">Общие покупки и дела вашей пары</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-home-add-sheet" aria-label="Добавить">
+            ${ICONS.plus}
+          </button>
+        </div>
+
+        <div class="segmented-control">
+          <button type="button" class="seg-btn ${sub === "shopping" ? "active" : ""}" data-home-sub="shopping">
+            ${ICONS.cart}
+            <span>Покупки</span>
+          </button>
+          <button type="button" class="seg-btn ${sub === "todos" ? "active" : ""}" data-home-sub="todos">
+            ${ICONS.checklist}
+            <span>Дела</span>
+          </button>
+        </div>
+
+        ${bodyHtml}
+      </section>
+    `;
+
+    // Bindings
+    els.main.querySelectorAll("[data-home-sub]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.homeSubTab = btn.getAttribute("data-home-sub");
+        renderHomeView();
+      });
+    });
+
+    document.getElementById("btn-home-add-sheet").addEventListener("click", () => {
+      if (state.homeSubTab === "shopping") openAddShoppingSheet();
+      else openAddTodoSheet();
+    });
+
+    els.main.querySelectorAll("[data-shop-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.shoppingFilter = btn.getAttribute("data-shop-filter");
+        renderHomeView();
+      });
+    });
+
+    const quickShop = document.getElementById("quick-shopping-form");
+    if (quickShop) {
+      quickShop.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const input = document.getElementById("quick-shopping-input");
+        const title = input.value.trim();
+        if (!title) return;
+        input.value = "";
+        try {
+          await API.addShopping({ title, list_type: state.shoppingFilter });
+          haptic("impact", "light");
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    const clearBought = document.getElementById("btn-clear-bought");
+    if (clearBought) {
+      clearBought.addEventListener("click", async () => {
+        try {
+          await API.clearBoughtShopping(state.shoppingFilter);
+          haptic("notify", "success");
+          showToast("Купленные пункты очищены");
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    const quickTodo = document.getElementById("quick-todo-form");
+    if (quickTodo) {
+      quickTodo.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const input = document.getElementById("quick-todo-input");
+        const title = input.value.trim();
+        if (!title) return;
+        input.value = "";
+        try {
+          await API.addTodo({ title });
+          haptic("impact", "light");
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    els.main.querySelectorAll("[data-toggle-shop]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-toggle-shop"));
+        const nextVal = btn.getAttribute("data-next") === "1";
+        haptic("select");
+        try {
+          await API.updateShopping(id, { is_bought: nextVal });
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    els.main.querySelectorAll("[data-del-shop]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-del-shop"));
+        try {
+          await API.deleteShopping(id);
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    els.main.querySelectorAll("[data-toggle-todo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-toggle-todo"));
+        const nextVal = btn.getAttribute("data-next") === "1";
+        haptic("select");
+        try {
+          await API.updateTodo(id, { is_done: nextVal });
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    els.main.querySelectorAll("[data-del-todo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-del-todo"));
+        try {
+          await API.deleteTodo(id);
+          await loadHomeData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  }
+
+  function renderShoppingRow(item) {
+    return `
+      <div class="check-row ${item.is_bought ? "done" : ""}">
+        <button type="button" class="round-check ${item.is_bought ? "checked" : ""}"
+                data-toggle-shop="${item.id}" data-next="${item.is_bought ? "0" : "1"}" aria-label="Отметить">
+          ${ICONS.check}
+        </button>
+        <div class="check-row-body">
+          <div class="check-row-title">${esc(item.title)}</div>
+        </div>
+        ${item.added_by ? renderAvatar(item.added_by, "mini-dot-avatar") : ""}
+        <button type="button" class="row-delete-btn" data-del-shop="${item.id}" aria-label="Удалить">
+          ${ICONS.trash}
+        </button>
+      </div>`;
+  }
+
+  function renderTodoRow(item) {
+    const assigneeLabel = item.assigned_to ? item.assigned_to.display_name : "Общее";
+    return `
+      <div class="check-row ${item.is_done ? "done" : ""}">
+        <button type="button" class="round-check ${item.is_done ? "checked" : ""}"
+                data-toggle-todo="${item.id}" data-next="${item.is_done ? "0" : "1"}" aria-label="Отметить">
+          ${ICONS.check}
+        </button>
+        <div class="check-row-body">
+          <div class="check-row-title">${esc(item.title)}</div>
+          <div class="check-row-sub">
+            ${item.priority === "high" ? `<span class="priority-pill">Важное</span>` : ""}
+            <span>${esc(assigneeLabel)}</span>
+          </div>
+        </div>
+        <button type="button" class="row-delete-btn" data-del-todo="${item.id}" aria-label="Удалить">
+          ${ICONS.trash}
+        </button>
+      </div>`;
+  }
+
+  function openAddShoppingSheet() {
+    const categories = (state.homeData && state.homeData.categories) || [
+      "Молочное и яйца",
+      "Овощи и фрукты",
+      "Хлеб и выпечка",
+      "Напитки",
+      "Бытовое",
+      "Другое",
+    ];
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Добавить покупку</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <form id="sheet-shop-form">
+          <div class="field">
+            <label class="field-label">Что купить</label>
+            <input name="title" class="field-input" type="text" placeholder="Например, Сливки 20%" required maxlength="160" />
+          </div>
+          <div class="field">
+            <label class="field-label">Раздел</label>
+            <select name="list_type" class="field-select">
+              <option value="groceries" ${state.shoppingFilter === "groceries" ? "selected" : ""}>Продукты</option>
+              <option value="other" ${state.shoppingFilter === "other" ? "selected" : ""}>Другие покупки</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label">Категория</label>
+            <select name="category" class="field-select">
+              <option value="">Определить автоматически</option>
+              ${categories.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
+        </form>
+      `,
+      (panel) => {
+        panel.querySelector("#sheet-shop-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          try {
+            await API.addShopping({
+              title: fd.get("title"),
+              list_type: fd.get("list_type"),
+              category: fd.get("category") || null,
+            });
+            haptic("notify", "success");
+            closeSheet();
+            await loadHomeData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  function openAddTodoSheet() {
+    const members = state.couple ? state.couple.members : [];
+    let highPriority = false;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Новая задача</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <form id="sheet-todo-form">
+          <div class="field">
+            <label class="field-label">Что нужно сделать</label>
+            <input name="title" class="field-input" type="text" placeholder="Например, Забронировать столик" required maxlength="200" />
+          </div>
+          <div class="field">
+            <label class="field-label">Ответственный</label>
+            <select name="assigned_to_user_id" class="field-select">
+              <option value="">Общее дело</option>
+              ${members.map((m) => `<option value="${m.id}">${esc(m.display_name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="toggle-row" id="todo-priority-toggle">
+            <span class="toggle-row-text">Отметить как важное</span>
+            <span class="toggle-switch" id="todo-priority-switch"></span>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Добавить задачу</button>
+        </form>
+      `,
+      (panel) => {
+        const sw = panel.querySelector("#todo-priority-switch");
+        panel.querySelector("#todo-priority-toggle").addEventListener("click", () => {
+          highPriority = !highPriority;
+          sw.classList.toggle("on", highPriority);
+        });
+        panel.querySelector("#sheet-todo-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          const rawAssignee = fd.get("assigned_to_user_id");
+          try {
+            await API.addTodo({
+              title: fd.get("title"),
+              assigned_to_user_id: rawAssignee ? Number(rawAssignee) : null,
+              priority: highPriority ? "high" : "normal",
+            });
+            haptic("notify", "success");
+            closeSheet();
+            await loadHomeData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // 4. Wishlist Tab
+  // =========================================================================
+  function renderWishlistView() {
+    const couple = state.couple;
+    const data = state.wishlistData;
+    const partnerName = couple && couple.partner ? couple.partner.display_name : "партнёр";
+    const items = data ? (state.wishOwnerTab === "mine" ? data.mine : data.partner) : null;
+
+    let gridHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем вишлист...</p></div>`;
+
+    if (items) {
+      if (items.length === 0) {
+        gridHtml = `
+          <div class="card empty-state">
+            <div class="empty-state-icon">${ICONS.gift}</div>
+            <h3 class="empty-state-title">
+              ${state.wishOwnerTab === "mine" ? "Ваш вишлист пока пуст" : `У ${esc(partnerName)} пока нет желаний`}
+            </h3>
+            <p class="empty-state-desc">
+              ${
+                state.wishOwnerTab === "mine"
+                  ? "Добавляйте подарки с ценой, фото и ссылкой, чтобы партнёр знал, о чём вы мечтаете."
+                  : "Когда ваша половинка добавит желания, вы сможете тайно забронировать подарок."
+              }
+            </p>
+            ${
+              state.wishOwnerTab === "mine"
+                ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-add-wish">Добавить желание</button>`
+                : ""
+            }
+          </div>`;
+      } else {
+        gridHtml = `
+          <div class="wishlist-grid">
+            ${items
+              .map(
+                (w) => `
+                <button type="button" class="wish-card ${w.is_gifted ? "gifted" : ""}" data-open-wish="${w.id}">
+                  <div class="wish-media">
+                    ${
+                      w.image_url
+                        ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy"
+                                onerror="this.className='wish-placeholder';this.src='/static/assets/pets/gift_placeholder.png';" />`
+                        : `<img class="wish-placeholder" src="/static/assets/pets/gift_placeholder.png" alt="${esc(w.title)}" />`
+                    }
+                    <div class="wish-badge-stack">
+                      ${
+                        w.priority === "high" && !w.is_gifted
+                          ? `<span class="wish-pill high">${ICONS.heartFilled}<span>Очень хочу</span></span>`
+                          : ""
+                      }
+                      ${
+                        w.is_reserved && !w.is_gifted
+                          ? `<span class="wish-pill reserved">${ICONS.check}<span>Готовлю подарок</span></span>`
+                          : ""
+                      }
+                      ${w.is_gifted ? `<span class="wish-pill gifted">Подарено</span>` : ""}
+                    </div>
+                  </div>
+                  <div class="wish-body">
+                    <div class="wish-title">${esc(w.title)}</div>
+                    ${w.price_display ? `<div class="wish-price">${esc(w.price_display)}</div>` : ""}
+                  </div>
+                </button>`
+              )
+              .join("")}
+          </div>`;
+      }
+    }
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Наш вишлист</h1>
+            <p class="page-subtitle">Подарки и мечты друг для друга</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-add-wish" aria-label="Добавить желание">
+            ${ICONS.plus}
+          </button>
+        </div>
+
+        <div class="filter-pills-row">
+          <button type="button" class="filter-pill ${state.wishOwnerTab === "mine" ? "active" : ""}" data-wish-owner="mine">
+            Хочу я
+          </button>
+          <button type="button" class="filter-pill ${state.wishOwnerTab === "partner" ? "active" : ""}" data-wish-owner="partner">
+            Хочет ${esc(partnerName)}
+          </button>
+        </div>
+
+        <div class="privacy-note-bar">
+          ${ICONS.lock}
+          <span>Подготовка подарка и бронь видны только дарителю</span>
+        </div>
+
+        ${gridHtml}
+      </section>
+    `;
+
+    document.getElementById("btn-add-wish").addEventListener("click", () => openWishFormSheet(null));
+    const emptyAdd = document.getElementById("btn-empty-add-wish");
+    if (emptyAdd) emptyAdd.addEventListener("click", () => openWishFormSheet(null));
+
+    els.main.querySelectorAll("[data-wish-owner]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.wishOwnerTab = btn.getAttribute("data-wish-owner");
+        renderWishlistView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-open-wish]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const id = Number(card.getAttribute("data-open-wish"));
+        const all = [...(data.mine || []), ...(data.partner || [])];
+        const found = all.find((x) => x.id === id);
+        if (found) openWishDetailSheet(found);
+      });
+    });
+  }
+
+  function openWishDetailSheet(wish) {
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${esc(wish.title)}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <div class="detail-cover">
+          ${
+            wish.image_url
+              ? `<img class="photo" src="${esc(wish.image_url)}" alt="${esc(wish.title)}" />`
+              : `<img class="placeholder" src="/static/assets/pets/gift_placeholder.png" alt="${esc(wish.title)}" />`
+          }
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+          ${wish.price_display ? `<span class="wish-price" style="font-size: 20px;">${esc(wish.price_display)}</span>` : "<span></span>"}
+          ${wish.priority === "high" ? `<span class="wish-pill high">${ICONS.heartFilled}<span>Очень хочу</span></span>` : ""}
+        </div>
+
+        ${wish.note ? `<p style="margin: 0 0 14px; font-size: 14px; color: var(--text-secondary);">${esc(wish.note)}</p>` : ""}
+
+        <div class="btn-stack">
+          ${
+            wish.link
+              ? `<button type="button" class="btn btn-soft btn-block" id="btn-wish-open-link">
+                  ${ICONS.link}
+                  <span>Открыть ссылку на товар</span>
+                </button>`
+              : ""
+          }
+          ${
+            wish.is_mine
+              ? `
+                <div class="btn-row">
+                  <button type="button" class="btn btn-outline" id="btn-wish-edit">${ICONS.edit}<span>Изменить</span></button>
+                  <button type="button" class="btn btn-danger-soft" id="btn-wish-delete">${ICONS.trash}<span>Удалить</span></button>
+                </div>`
+              : `
+                <button type="button" class="btn ${wish.reserved_by_me ? "btn-sage" : "btn-primary"} btn-block" id="btn-wish-reserve">
+                  ${wish.reserved_by_me ? ICONS.check : ICONS.gift}
+                  <span>${wish.reserved_by_me ? "Снять секретную бронь" : "Тайно забронировать подарок"}</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-block" id="btn-wish-gifted">
+                  <span>${wish.is_gifted ? "Вернуть в список желаний" : "Отметить как подаренное"}</span>
+                </button>`
+          }
+        </div>
+      `,
+      (panel) => {
+        const linkBtn = panel.querySelector("#btn-wish-open-link");
+        if (linkBtn) linkBtn.addEventListener("click", () => openExternalLink(wish.link));
+
+        const editBtn = panel.querySelector("#btn-wish-edit");
+        if (editBtn) editBtn.addEventListener("click", () => openWishFormSheet(wish));
+
+        const delBtn = panel.querySelector("#btn-wish-delete");
+        if (delBtn) {
+          delBtn.addEventListener("click", async () => {
+            try {
+              await API.deleteWish(wish.id);
+              haptic("notify", "success");
+              closeSheet();
+              showToast("Желание удалено");
+              await loadWishlistData();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        }
+
+        const resBtn = panel.querySelector("#btn-wish-reserve");
+        if (resBtn) {
+          resBtn.addEventListener("click", async () => {
+            try {
+              await API.reserveWish(wish.id, !wish.reserved_by_me);
+              haptic("notify", "success");
+              closeSheet();
+              showToast(!wish.reserved_by_me ? "Подарок тайно забронирован (партнёр не увидит)" : "Бронь снята");
+              await loadWishlistData();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        }
+
+        const giftedBtn = panel.querySelector("#btn-wish-gifted");
+        if (giftedBtn) {
+          giftedBtn.addEventListener("click", async () => {
+            try {
+              await API.updateWish(wish.id, { is_gifted: !wish.is_gifted });
+              haptic("notify", "success");
+              closeSheet();
+              await loadWishlistData();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        }
+      }
+    );
+  }
+
+  function openWishFormSheet(existing) {
+    const isEdit = Boolean(existing);
+    const defaultCurr = (existing && existing.currency) || (state.couple && state.couple.currency) || "BYN";
+    let uploadedImageUrl = existing ? existing.image_url || "" : "";
+    let isHighPriority = existing ? existing.priority === "high" : false;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${isEdit ? "Редактировать желание" : "Новое желание"}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <form id="wish-form">
+          <div class="field">
+            <label class="field-label">Название подарка</label>
+            <input name="title" class="field-input" type="text" required maxlength="160"
+                   placeholder="Например, Кожаный кошелёк" value="${esc(existing ? existing.title : "")}" />
+          </div>
+
+          <div class="field">
+            <label class="field-label">Примерная цена</label>
+            <div class="field-row-2">
+              <input name="price" class="field-input" type="number" step="0.01" min="0"
+                     placeholder="0" value="${existing && existing.price !== null ? esc(existing.price) : ""}" />
+              <select name="currency" class="field-select">
+                ${CURRENCIES.map(
+                  (c) => `<option value="${c.code}" ${defaultCurr === c.code ? "selected" : ""}>${c.code}</option>`
+                ).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Ссылка на товар</label>
+            <input name="link" class="field-input" type="url" maxlength="512"
+                   placeholder="https://..." value="${esc(existing && existing.link ? existing.link : "")}" />
+          </div>
+
+          <div class="field">
+            <label class="field-label">Фото подарка</label>
+            <label class="photo-upload-box">
+              <div class="photo-upload-preview" id="wish-photo-preview">
+                ${uploadedImageUrl ? `<img src="${esc(uploadedImageUrl)}" alt="Превью" />` : ICONS.camera}
+              </div>
+              <div style="flex: 1;">
+                <div style="font-weight: 700; font-size: 13.5px;" id="wish-upload-label">
+                  ${uploadedImageUrl ? "Заменить фото" : "Загрузить фото с устройства"}
+                </div>
+                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 5 МБ</div>
+              </div>
+              <input type="file" id="wish-file-input" accept="image/*" class="hidden" />
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Комментарий (цвет, размер)</label>
+            <textarea name="note" class="field-textarea" maxlength="300" placeholder="Любые детали для партнёра...">${esc(
+              existing && existing.note ? existing.note : ""
+            )}</textarea>
+          </div>
+
+          <div class="toggle-row" id="wish-priority-toggle">
+            <span class="toggle-row-text">Пометить «Очень хочу»</span>
+            <span class="toggle-switch ${isHighPriority ? "on" : ""}" id="wish-priority-switch"></span>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="wish-submit-btn">
+            ${isEdit ? "Сохранить изменения" : "Добавить в вишлист"}
+          </button>
+        </form>
+      `,
+      (panel) => {
+        const sw = panel.querySelector("#wish-priority-switch");
+        panel.querySelector("#wish-priority-toggle").addEventListener("click", () => {
+          isHighPriority = !isHighPriority;
+          sw.classList.toggle("on", isHighPriority);
+        });
+
+        const fileInput = panel.querySelector("#wish-file-input");
+        const preview = panel.querySelector("#wish-photo-preview");
+        const uploadLabel = panel.querySelector("#wish-upload-label");
+
+        fileInput.addEventListener("change", () => {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          uploadLabel.textContent = "Загружаем фото...";
+          const reader = new FileReader();
+          reader.onload = async () => {
+            try {
+              const res = await API.uploadWishImage(String(reader.result));
+              uploadedImageUrl = res.image_url;
+              preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
+              uploadLabel.textContent = "Фото загружено";
+            } catch (err) {
+              uploadLabel.textContent = "Не удалось загрузить";
+              showToast(err.message);
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+
+        panel.querySelector("#wish-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const btn = panel.querySelector("#wish-submit-btn");
+          btn.disabled = true;
+          const fd = new FormData(ev.target);
+          const rawPrice = String(fd.get("price") || "").trim();
+          const payload = {
+            title: String(fd.get("title") || "").trim(),
+            price: rawPrice !== "" ? Number(rawPrice) : null,
+            clear_price: isEdit && rawPrice === "",
+            currency: String(fd.get("currency") || defaultCurr),
+            link: String(fd.get("link") || "").trim() || null,
+            image_url: uploadedImageUrl || null,
+            note: String(fd.get("note") || "").trim() || null,
+            priority: isHighPriority ? "high" : "normal",
+          };
+          try {
+            if (isEdit) {
+              await API.updateWish(existing.id, payload);
+              showToast("Желание обновлено");
+            } else {
+              await API.createWish(payload);
+              state.wishOwnerTab = "mine";
+              showToast("Добавлено в ваш вишлист");
+            }
+            haptic("notify", "success");
+            closeSheet();
+            await loadWishlistData();
+          } catch (err) {
+            showToast(err.message);
+            btn.disabled = false;
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // 5. Important Dates Tab
+  // =========================================================================
+  function getDateBadgeClass(category) {
+    const found = DATE_CATEGORIES.find((c) => c.id === category);
+    return found ? found.badgeClass : "";
+  }
+
+  function renderDatesView() {
+    const dates = state.datesData;
+    let listHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем даты...</p></div>`;
+
+    if (dates) {
+      if (dates.length === 0) {
+        listHtml = `
+          <div class="card empty-state">
+            <div class="empty-state-icon">${ICONS.calendar}</div>
+            <h3 class="empty-state-title">Пока нет важных дат</h3>
+            <p class="empty-state-desc">Добавьте годовщину, дни рождения и памятные моменты вашей пары.</p>
+            <button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-add-date">
+              Добавить первую дату
+            </button>
+          </div>`;
+      } else {
+        listHtml = dates
+          .map(
+            (d) => `
+            <div class="date-card">
+              <div class="date-badge ${getDateBadgeClass(d.category)}">
+                <span class="date-badge-month">${esc(d.month_short)}</span>
+                <span class="date-badge-day">${d.day}</span>
+              </div>
+              <div class="date-info" data-edit-date="${d.id}">
+                <div class="date-title">${esc(d.title)}</div>
+                <div class="date-sub">${esc(d.recurrence_label)}</div>
+              </div>
+              <span class="date-countdown ${esc(d.status_kind)}">${esc(d.status_text)}</span>
+              <button type="button" class="row-delete-btn" data-del-date="${d.id}" aria-label="Удалить">
+                ${ICONS.trash}
+              </button>
+            </div>`
+          )
+          .join("");
+      }
+    }
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Важные даты</h1>
+            <p class="page-subtitle">Годовщины, дни рождения и планы</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-add-date" aria-label="Добавить дату">
+            ${ICONS.plus}
+          </button>
+        </div>
+
+        ${listHtml}
+      </section>
+    `;
+
+    document.getElementById("btn-add-date").addEventListener("click", () => openDateFormSheet(null));
+    const emptyBtn = document.getElementById("btn-empty-add-date");
+    if (emptyBtn) emptyBtn.addEventListener("click", () => openDateFormSheet(null));
+
+    els.main.querySelectorAll("[data-edit-date]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = Number(el.getAttribute("data-edit-date"));
+        const found = (state.datesData || []).find((x) => x.id === id);
+        if (found) openDateFormSheet(found);
+      });
+    });
+
+    els.main.querySelectorAll("[data-del-date]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-del-date"));
+        try {
+          await API.deleteDate(id);
+          haptic("impact", "light");
+          showToast("Дата удалена");
+          await loadDatesData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  }
+
+  function openDateFormSheet(existing) {
+    const isEdit = Boolean(existing);
+    let isRecurring = existing ? existing.is_recurring : true;
+    let selectedCat = existing ? existing.category : "anniversary";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${isEdit ? "Редактировать дату" : "Новая важная дата"}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <form id="date-form">
+          <div class="field">
+            <label class="field-label">Название события</label>
+            <input name="title" class="field-input" type="text" required maxlength="160"
+                   placeholder="Например, Годовщина" value="${esc(existing ? existing.title : "")}" />
+          </div>
+          <div class="field">
+            <label class="field-label">Дата</label>
+            <input name="event_date" class="field-input" type="date" required
+                   value="${esc(existing ? existing.event_date : "")}" />
+          </div>
+          <div class="field">
+            <label class="field-label">Категория</label>
+            <div class="filter-pills-row" style="margin-bottom: 0;">
+              ${DATE_CATEGORIES.map(
+                (c) => `
+                <button type="button" class="filter-pill ${selectedCat === c.id ? "active" : ""}" data-pick-date-cat="${c.id}">
+                  ${esc(c.label)}
+                </button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="toggle-row" id="date-recur-toggle">
+            <span class="toggle-row-text">Повторять каждый год</span>
+            <span class="toggle-switch ${isRecurring ? "on" : ""}" id="date-recur-switch"></span>
+          </div>
+          <div class="field">
+            <label class="field-label">Заметка</label>
+            <textarea name="note" class="field-textarea" maxlength="300" placeholder="Тёплое напоминание...">${esc(
+              existing && existing.note ? existing.note : ""
+            )}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
+        </form>
+      `,
+      (panel) => {
+        const sw = panel.querySelector("#date-recur-switch");
+        panel.querySelector("#date-recur-toggle").addEventListener("click", () => {
+          isRecurring = !isRecurring;
+          sw.classList.toggle("on", isRecurring);
+        });
+
+        panel.querySelectorAll("[data-pick-date-cat]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectedCat = btn.getAttribute("data-pick-date-cat");
+            panel.querySelectorAll("[data-pick-date-cat]").forEach((b) => {
+              b.classList.toggle("active", b.getAttribute("data-pick-date-cat") === selectedCat);
+            });
+          });
+        });
+
+        panel.querySelector("#date-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          const payload = {
+            title: String(fd.get("title") || "").trim(),
+            event_date: String(fd.get("event_date") || ""),
+            is_recurring: isRecurring,
+            category: selectedCat,
+            note: String(fd.get("note") || "").trim() || null,
+          };
+          try {
+            if (isEdit) {
+              await API.updateDate(existing.id, payload);
+              showToast("Дата обновлена");
+            } else {
+              await API.createDate(payload);
+              showToast("Важная дата добавлена");
+            }
+            haptic("notify", "success");
+            closeSheet();
+            await loadDatesData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // 6. Settings Modal (Couple Space, Pet Switcher, Themes, Currency)
+  // =========================================================================
+  function openSettingsSheet() {
+    const couple = state.couple;
+    const pet = state.pet;
+    const user = state.user;
+    if (!couple || !user) return;
+
+    const currentTheme = user.theme || "pearl_rose";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Настройки</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <form id="settings-couple-form" class="settings-section">
+          <div class="settings-section-title">Пространство пары</div>
+          <div class="field">
+            <label class="field-label">Название пары</label>
+            <input name="name" class="field-input" type="text" maxlength="128" value="${esc(couple.name)}" required />
+          </div>
+          <div class="field">
+            <label class="field-label">Дата начала отношений</label>
+            <input name="relationship_start_date" class="field-input" type="date"
+                   value="${esc(couple.relationship_start_date || "")}" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-sm" style="height: 42px;">Сохранить профиль пары</button>
+        </form>
+
+        <div class="settings-section">
+          <div class="settings-section-title">Код приглашения</div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="invite-code-pill" style="flex: 1; text-align: center; font-size: 17px;">${esc(couple.invite_code)}</span>
+            <button type="button" class="btn btn-soft btn-sm" id="set-copy-code">${ICONS.copy}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="set-share-code">${ICONS.share}</button>
+          </div>
+        </div>
+
+        ${
+          pet
+            ? `
+            <div class="settings-section">
+              <div class="settings-section-title">Питомец пары</div>
+              <button type="button" class="btn btn-outline btn-block" id="set-open-pet">
+                ${ICONS.swap}
+                <span>${esc(pet.name)} (${esc(pet.species_label)}) — изменить</span>
+              </button>
+            </div>`
+            : ""
+        }
+
+        <div class="settings-section">
+          <div class="settings-section-title">Нежная палитра оформления</div>
+          <div class="theme-grid">
+            ${THEMES.map(
+              (t) => `
+              <button type="button" class="theme-swatch-btn ${currentTheme === t.id ? "active" : ""}" data-pick-theme="${t.id}">
+                <span class="swatch-dots">
+                  <span class="swatch-dot" style="background:${t.colors[0]};"></span>
+                  <span class="swatch-dot" style="background:${t.colors[1]};"></span>
+                </span>
+                <span>${esc(t.label)}</span>
+              </button>`
+            ).join("")}
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-title">Валюта по умолчанию</div>
+          <div class="currency-grid">
+            ${CURRENCIES.map(
+              (c) => `
+              <button type="button" class="currency-btn ${couple.currency === c.code ? "active" : ""}" data-pick-curr="${c.code}">
+                ${c.code}
+              </button>`
+            ).join("")}
+          </div>
+        </div>
+
+        <div class="settings-section" style="margin-bottom: 4px;">
+          <button type="button" class="btn btn-danger-soft btn-block btn-sm" id="set-leave-couple">
+            Покинуть текущую пару
+          </button>
+        </div>
+      `,
+      (panel) => {
+        panel.querySelector("#settings-couple-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          const startDate = String(fd.get("relationship_start_date") || "").trim();
+          try {
+            const res = await API.updateCouple({
+              name: String(fd.get("name") || "").trim(),
+              relationship_start_date: startDate || null,
+              clear_start_date: !startDate,
+            });
+            state.couple = res.couple;
+            haptic("notify", "success");
+            showToast("Пространство пары обновлено");
+            updateHeader();
+            renderActiveTab();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+
+        panel.querySelector("#set-copy-code").addEventListener("click", () => {
+          copyText(couple.invite_code, "Код приглашения скопирован");
+        });
+
+        panel.querySelector("#set-share-code").addEventListener("click", () => {
+          shareInviteInTelegram(couple);
+        });
+
+        const openPetBtn = panel.querySelector("#set-open-pet");
+        if (openPetBtn) {
+          openPetBtn.addEventListener("click", () => openPetCustomizeSheet());
+        }
+
+        panel.querySelectorAll("[data-pick-theme]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const themeId = btn.getAttribute("data-pick-theme");
+            haptic("select");
+            applyTheme(themeId);
+            state.user.theme = themeId;
+            panel.querySelectorAll("[data-pick-theme]").forEach((b) => {
+              b.classList.toggle("active", b.getAttribute("data-pick-theme") === themeId);
+            });
+            try {
+              await API.setTheme(themeId);
+            } catch (_) {
+              // Keep optimistic theme
+            }
+          });
+        });
+
+        panel.querySelectorAll("[data-pick-curr]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const curr = btn.getAttribute("data-pick-curr");
+            haptic("select");
+            try {
+              const res = await API.updateCouple({ currency: curr });
+              state.couple = res.couple;
+              panel.querySelectorAll("[data-pick-curr]").forEach((b) => {
+                b.classList.toggle("active", b.getAttribute("data-pick-curr") === curr);
+              });
+              showToast(`Валюта: ${curr}`);
+              if (state.activeTab === "wishlist") await loadWishlistData();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        });
+
+        let confirmLeave = false;
+        const leaveBtn = panel.querySelector("#set-leave-couple");
+        leaveBtn.addEventListener("click", async () => {
+          if (!confirmLeave) {
+            confirmLeave = true;
+            leaveBtn.textContent = "Нажмите ещё раз для подтверждения";
+            return;
+          }
+          try {
+            await API.leaveCouple();
+            state.couple = null;
+            state.pet = null;
+            state.homeData = null;
+            state.wishlistData = null;
+            state.datesData = null;
+            closeSheet();
+            updateHeader();
+            renderOnboardingView();
+            showToast("Вы вышли из пары");
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // Boot
+  // =========================================================================
+  function boot() {
+    if (tg) {
+      try {
+        tg.ready();
+        tg.expand();
+      } catch (_) {
+        // Ignore
+      }
+    }
+    initChrome();
+    loadBootstrap();
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+})();

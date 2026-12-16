@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="pearl_rose">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#FCF8F9" />
+  <title>Hedgieship</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/css/styles.css?v=1" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+
+  <div id="app-shell" class="app-shell">
+    <header id="app-header" class="app-header hidden">
+      <div class="brand-lockup" id="brand-home-btn" role="button" tabindex="0">
+        <span class="brand-mark" id="brand-mark-slot"></span>
+        <span class="brand-title">Hedgieship</span>
+      </div>
+      <div class="header-actions">
+        <button id="header-couple-avatars" class="header-avatars-btn" type="button" aria-label="Пространство пары"></button>
+        <button id="header-settings-btn" class="icon-circle-btn" type="button" aria-label="Настройки"></button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content">
+      <div class="loading-screen">
+        <div class="loading-pulse">
+          <img src="/static/assets/pets/hedgehog_baby.png" alt="Hedgieship" class="loading-pet" />
+        </div>
+        <p class="loading-text">Открываем ваше пространство...</p>
+      </div>
+    </main>
+
+    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Основная навигация">
+      <div class="bottom-nav-inner">
+        <button class="nav-item" data-tab="home" type="button">
+          <span class="nav-icon" data-icon="home"></span>
+          <span class="nav-label">Дом</span>
+        </button>
+        <button class="nav-item nav-item-center active" data-tab="us" type="button">
+          <span class="nav-center-orb">
+            <span class="nav-icon" data-icon="heart"></span>
+          </span>
+          <span class="nav-label">Мы</span>
+        </button>
+        <button class="nav-item" data-tab="wishlist" type="button">
+          <span class="nav-icon" data-icon="sparkles"></span>
+          <span class="nav-label">Вишлист</span>
+        </button>
+        <button class="nav-item" data-tab="dates" type="button">
+          <span class="nav-icon" data-icon="calendar"></span>
+          <span class="nav-label">Даты</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <div id="sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="sheet-panel" class="sheet-panel"></div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/js/icons.js?v=1"></script>
+  <script src="/static/js/api.js?v=1"></script>
+  <script src="/static/js/app.js?v=1"></script>
+</body>
+</html>
