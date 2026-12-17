@@ -95,3 +95,4 @@ async def set_today_mood(
 
     await db.commit()
     return await get_today_moods(current_user=current_user, db=db)
+

@@ -184,3 +184,4 @@ def compute_date_countdown(event_date: date, is_recurring: bool, today: date) ->
         "status_kind": status_kind,
         "sort_key": sort_key,
     }
+

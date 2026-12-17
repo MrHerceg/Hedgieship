@@ -46,3 +46,4 @@ async def send_telegram_message(
                 logger.debug("Telegram notify non-200 for %s: %s", telegram_id, resp.text)
     except Exception as exc:
         logger.debug("Failed to notify %s: %s", telegram_id, exc)
+

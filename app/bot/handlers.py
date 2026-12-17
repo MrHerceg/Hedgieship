@@ -330,3 +330,4 @@ async def handle_invite_code_message(message: Message, state: FSMContext) -> Non
         "Открывайте Hedgieship и знакомьтесь с вашим общим питомцем.",
         reply_markup=build_main_keyboard(has_couple=True, is_complete=True),
     )
+

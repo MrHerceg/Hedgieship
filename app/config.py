@@ -65,3 +65,4 @@ class Settings:
 
 settings = Settings()
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+

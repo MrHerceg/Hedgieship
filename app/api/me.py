@@ -182,3 +182,4 @@ async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Re
         raise
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Avatar unavailable") from exc
+

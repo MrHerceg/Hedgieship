@@ -121,3 +121,4 @@ async def leave_couple(
 
     await db.commit()
     return {"ok": True}
+

@@ -78,3 +78,4 @@
     deleteWish: (id) => request("DELETE", `/wishlist/${id}`),
   };
 })();
+

@@ -106,3 +106,4 @@ async def join_couple_by_code(
         )
 
     return couple, partner
+
