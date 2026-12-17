@@ -94,6 +94,9 @@
     revealPlace: (id) => request("POST", `/places/${id}/reveal`),
     deletePlace: (id) => request("DELETE", `/places/${id}`),
     randomPlace: (payload) => request("POST", "/places/random", payload),
+
+    getTags: () => request("GET", "/tags"),
+    createTag: (scope, name) => request("POST", "/tags", { scope, name }),
   };
 })();
 

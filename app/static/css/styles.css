@@ -2365,8 +2365,12 @@ img {
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
-input[type="date"].field-input {
+input[type="date"].field-input,
+input[type="time"].field-input {
+  height: 46px;
   min-height: 46px;
+  padding: 10px 10px;
+  font-size: 14px;
   line-height: 1.25;
 }
 
@@ -2387,6 +2391,19 @@ input[type="date"].field-input {
   grid-template-columns: minmax(0, 1fr) 108px;
   gap: 8px;
   max-width: 100%;
+  align-items: end;
+}
+
+.field-row-equal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  max-width: 100%;
+  align-items: end;
+}
+
+.field-row-equal > div {
+  min-width: 0;
 }
 
 .toggle-row {
@@ -4455,4 +4472,422 @@ input[type="date"].field-input {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   Pet Stage Custom Scene Backdrops, Pet Studio & Scene Preview
+   ========================================================================== */
+.pet-stage.has-scene {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+  overflow: hidden;
+}
+
+.pet-stage-scene-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.pet-stage.has-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0) 76%,
+    rgba(36, 24, 34, 0.14) 100%
+  );
+}
+
+.pet-stage.has-scene .pet-stage-top,
+.pet-stage.has-scene .pet-avatar-zone,
+.pet-stage.has-scene .tap-meter-pill,
+.pet-stage.has-scene .tap-fx-layer {
+  position: relative;
+  z-index: 2;
+}
+
+.pet-stage.has-scene .status-pill,
+.pet-stage.has-scene .switch-pet-btn {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 14px rgba(50, 34, 48, 0.14);
+}
+
+.pet-stage.has-scene .pet-shadow-oval {
+  background: radial-gradient(ellipse at center, rgba(48, 32, 42, 0.26) 0%, transparent 72%);
+}
+
+.pet-studio-subtitle {
+  margin: -10px 0 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pet-rename-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.pet-rename-bar .field-input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 13px;
+}
+
+.pet-rename-bar .btn {
+  height: 42px;
+  padding: 0 14px;
+  flex-shrink: 0;
+}
+
+.pet-studio-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+  margin-top: 10px;
+}
+
+.pet-studio-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  border-radius: 20px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--border);
+  overflow: hidden;
+  padding: 0;
+  transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pet-studio-card:active {
+  transform: scale(0.975);
+}
+
+.pet-studio-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 8px 20px var(--accent-ring);
+}
+
+.pet-studio-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pet-studio-thumb.is-pet {
+  padding: 10px;
+}
+
+.pet-studio-thumb.is-pet img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pet-studio-thumb.is-scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pet-studio-card-body {
+  padding: 10px 12px 11px;
+}
+
+.pet-studio-card-title {
+  font-family: "Nunito", sans-serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.pet-studio-card-state {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pet-studio-card-state.active {
+  color: var(--sage);
+}
+
+.pet-studio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sage);
+  flex-shrink: 0;
+}
+
+.scene-none-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  margin-top: 10px;
+  text-align: left;
+}
+
+.scene-none-row.selected {
+  background: var(--surface-solid);
+  border-color: var(--accent);
+  box-shadow: 0 6px 16px var(--accent-ring);
+}
+
+.scene-preview-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.scene-preview-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scene-preview-pet {
+  position: relative;
+  z-index: 2;
+  width: 46%;
+  max-width: 156px;
+  margin-bottom: 12px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(48, 32, 42, 0.22));
+}
+
+.scene-preview-features {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.scene-feature-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.scene-feature-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scene-feature-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* ==========================================================================
+   Trip Budget Tier Selector & Badges
+   ========================================================================== */
+.budget-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.budget-tier-btn {
+  height: 38px;
+  border-radius: 13px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.16s ease;
+}
+
+.budget-tier-btn.active.tier-cheap {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--sage);
+}
+
+.budget-tier-btn.active.tier-medium {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.budget-tier-btn.active.tier-expensive {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.place-meta-chip.budget-cheap {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.place-meta-chip.budget-cheap svg {
+  color: var(--sage);
+}
+
+.place-meta-chip.budget-medium {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.place-meta-chip.budget-medium svg {
+  color: var(--amber);
+}
+
+.place-meta-chip.budget-expensive {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* ==========================================================================
+   Universal Space Tag Picker & Tag Pills
+   ========================================================================== */
+.tag-picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.tag-pick-chip {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.tag-pick-chip.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.tag-pick-chip.add-custom-chip {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--accent-strong);
+  background: transparent;
+}
+
+.tag-pick-chip svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tag-custom-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.tag-custom-row .field-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+
+.tag-custom-row .btn {
+  height: 38px;
+  padding: 0 13px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.item-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.item-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+/* Uncropped upload button inside Photo Cropper */
+.crop-skip-btn {
+  width: 100%;
+  margin-top: 8px;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.crop-skip-btn:active {
+  background: var(--surface-soft);
+  color: var(--text-primary);
 }

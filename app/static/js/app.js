@@ -31,6 +31,54 @@
     { id: "special", label: "Особенное", badgeClass: "alt-amber" },
   ];
 
+  const PET_CATALOG = [
+    { id: "hedgehog", label: "Ёжик", sub: "Уютный хранитель" },
+    { id: "bear", label: "Медвежонок", sub: "Ласковый спутник" },
+    { id: "cat", label: "Котик", sub: "Нежный мурлыка" },
+    { id: "dog", label: "Собачка", sub: "Верный друг" },
+  ];
+
+  const SCENE_CATALOG = [
+    {
+      id: "cozy_room",
+      label: "Уютная гостиная",
+      sub: "Солнечный уголок с мягким ковром",
+      image_url: "/static/assets/scenes/cozy_room.webp",
+    },
+    {
+      id: "meadow",
+      label: "Цветочная поляна",
+      sub: "Нежные холмы и полевые цветы",
+      image_url: "/static/assets/scenes/meadow.webp",
+    },
+    {
+      id: "evening_terrace",
+      label: "Вечерняя веранда",
+      sub: "Тёплые гирлянды и закатное небо",
+      image_url: "/static/assets/scenes/evening_terrace.webp",
+    },
+    {
+      id: "cafe_window",
+      label: "Кофейня у окна",
+      sub: "Уютный подоконник и выпечка",
+      image_url: "/static/assets/scenes/cafe_window.webp",
+    },
+  ];
+
+  const BUDGET_TIERS = [
+    { id: "cheap", label: "Дёшево", cls: "tier-cheap" },
+    { id: "medium", label: "Средне", cls: "tier-medium" },
+    { id: "expensive", label: "Дорого", cls: "tier-expensive" },
+  ];
+
+  const DEFAULT_TAGS_FALLBACK = {
+    shopping: ["Срочно", "На ужин", "По акции", "Для дома", "Вкусное"],
+    todos: ["Дом", "Срочно", "Выходные", "Вместе", "Покупки"],
+    places: ["Кафе", "Прогулка", "Кино", "Романтика", "Природа", "Море", "Горы", "Уикенд"],
+    wishlist: ["День рождения", "Праздник", "Для уюта", "Техника", "Одежда", "Мечта"],
+    dates: ["Годовщина", "День рождения", "Поездка", "Праздник", "Важное"],
+  };
+
   const state = {
     user: null,
     couple: null,
@@ -40,6 +88,7 @@
     upcomingDates: [],
     upcomingPlaces: [],
     checkinBrief: null,
+    tagsMap: {},
     botUsername: "Hedgieship_bot",
 
     activeTab: "us",
@@ -281,6 +330,7 @@
     state.wishlistData = null;
     state.datesData = null;
     state.checkinsData = null;
+    state.tagsMap = {};
     state.renderedTabKey = null;
     state.dataSig = { us: "", home: "", places: "", checkins: "", wishlist: "", dates: "" };
     state.checkinDraft = {};
@@ -320,6 +370,171 @@
       haptic("notify", "error");
       showToast(err.message);
     }
+  }
+
+  function renderTagChipsHtml(tags) {
+    if (!Array.isArray(tags) || tags.length === 0) return "";
+    return `
+      <div class="item-tags-row">
+        ${tags.map((t) => `<span class="item-tag-pill">#${esc(t)}</span>`).join("")}
+      </div>`;
+  }
+
+  function getAvailableTags(scope) {
+    const serverList = state.tagsMap && Array.isArray(state.tagsMap[scope]) ? state.tagsMap[scope] : [];
+    const fallback = DEFAULT_TAGS_FALLBACK[scope] || [];
+    const out = [];
+    const seen = new Set();
+    for (const t of [...serverList, ...fallback]) {
+      const clean = String(t || "").trim();
+      if (!clean) continue;
+      const low = clean.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function renderTagPickerHtml(scope, selectedTags) {
+    const selected = Array.isArray(selectedTags) ? selectedTags : [];
+    const selectedLow = new Set(selected.map((t) => String(t).toLowerCase()));
+    const pool = getAvailableTags(scope);
+    for (const t of selected) {
+      if (!pool.some((x) => x.toLowerCase() === String(t).toLowerCase())) {
+        pool.unshift(t);
+      }
+    }
+    return `
+      <div class="field" data-tag-picker-scope="${esc(scope)}">
+        <label class="field-label">Теги</label>
+        <div class="tag-picker-chips" data-tag-chips>
+          ${pool
+            .map(
+              (t) => `
+              <button type="button" class="tag-pick-chip ${selectedLow.has(t.toLowerCase()) ? "selected" : ""}" data-tag-val="${esc(t)}">
+                <span>#${esc(t)}</span>
+              </button>`
+            )
+            .join("")}
+          <button type="button" class="tag-pick-chip add-custom-chip" data-tag-add-toggle>
+            ${ICONS.plus}
+            <span>Свой тег</span>
+          </button>
+        </div>
+        <div class="tag-custom-row hidden" data-tag-custom-row>
+          <input type="text" class="field-input" data-tag-custom-input maxlength="32" placeholder="Название тега..." autocomplete="off" />
+          <button type="button" class="btn btn-soft btn-sm" data-tag-custom-save>Добавить</button>
+        </div>
+      </div>`;
+  }
+
+  function mountTagPicker(panel, scope, initialSelected) {
+    const root = panel.querySelector(`[data-tag-picker-scope="${scope}"]`);
+    const selected = [];
+    const seenInit = new Set();
+    (Array.isArray(initialSelected) ? initialSelected : []).forEach((t) => {
+      const clean = String(t || "").trim().replace(/^#+/, "").trim();
+      if (clean && !seenInit.has(clean.toLowerCase())) {
+        seenInit.add(clean.toLowerCase());
+        selected.push(clean);
+      }
+    });
+    if (!root) return { getTags: () => [...selected] };
+
+    const chipsWrap = root.querySelector("[data-tag-chips]");
+    const customRow = root.querySelector("[data-tag-custom-row]");
+    const customInput = root.querySelector("[data-tag-custom-input]");
+    const customSave = root.querySelector("[data-tag-custom-save]");
+
+    function renderChips() {
+      const selLow = new Set(selected.map((x) => x.toLowerCase()));
+      const pool = getAvailableTags(scope);
+      for (const t of selected) {
+        if (!pool.some((x) => x.toLowerCase() === t.toLowerCase())) {
+          pool.unshift(t);
+        }
+      }
+      chipsWrap.innerHTML =
+        pool
+          .map(
+            (t) => `
+            <button type="button" class="tag-pick-chip ${selLow.has(t.toLowerCase()) ? "selected" : ""}" data-tag-val="${esc(t)}">
+              <span>#${esc(t)}</span>
+            </button>`
+          )
+          .join("") +
+        `<button type="button" class="tag-pick-chip add-custom-chip" data-tag-add-toggle>
+           ${ICONS.plus}
+           <span>Свой тег</span>
+         </button>`;
+
+      chipsWrap.querySelectorAll("[data-tag-val]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          haptic("select");
+          const val = btn.getAttribute("data-tag-val");
+          const idx = selected.findIndex((x) => x.toLowerCase() === val.toLowerCase());
+          if (idx >= 0) {
+            selected.splice(idx, 1);
+          } else if (selected.length < 8) {
+            selected.push(val);
+          } else {
+            showToast("Можно выбрать до 8 тегов");
+          }
+          renderChips();
+        });
+      });
+
+      const addToggle = chipsWrap.querySelector("[data-tag-add-toggle]");
+      if (addToggle) {
+        addToggle.addEventListener("click", () => {
+          haptic("select");
+          customRow.classList.toggle("hidden");
+          if (!customRow.classList.contains("hidden")) {
+            customInput.focus();
+          }
+        });
+      }
+    }
+
+    async function commitCustomTag() {
+      const raw = (customInput.value || "").trim().replace(/^#+/, "").trim();
+      if (!raw) return;
+      const clean = raw.replace(/\s+/g, " ").slice(0, 32);
+      if (!selected.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        if (selected.length >= 8) {
+          showToast("Можно выбрать до 8 тегов");
+          return;
+        }
+        selected.push(clean);
+      }
+      if (!state.tagsMap[scope]) state.tagsMap[scope] = [];
+      if (!state.tagsMap[scope].some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        state.tagsMap[scope].unshift(clean);
+      }
+      customInput.value = "";
+      customRow.classList.add("hidden");
+      renderChips();
+      haptic("notify", "success");
+      try {
+        const res = await API.createTag(scope, clean);
+        if (res && res.tags) state.tagsMap = res.tags;
+      } catch (_) {
+        // Optimistic tag stays selected and will also be saved with the item
+      }
+    }
+
+    customSave.addEventListener("click", commitCustomTag);
+    customInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        commitCustomTag();
+      }
+    });
+
+    renderChips();
+    return { getTags: () => [...selected] };
   }
 
   function renderSpacesListHtml(spaces) {
@@ -697,6 +912,10 @@
           <button type="button" class="btn btn-outline" id="crop-cancel-btn">Отмена</button>
           <button type="button" class="btn btn-primary" id="crop-apply-btn">Применить</button>
         </div>
+
+        <button type="button" class="crop-skip-btn" id="crop-no-crop-btn">
+          Загрузить без обрезки
+        </button>
       </div>
     `;
     els.cropOverlay.classList.remove("hidden");
@@ -707,6 +926,7 @@
     const zoomSlider = document.getElementById("crop-zoom-slider");
     const zoomVal = document.getElementById("crop-zoom-val");
     const applyBtn = document.getElementById("crop-apply-btn");
+    const noCropBtn = document.getElementById("crop-no-crop-btn");
 
     function drawPreview() {
       if (!orientedCanvas) return;
@@ -750,6 +970,21 @@
       outCtx.fillRect(0, 0, out.width, out.height);
       outCtx.drawImage(orientedCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
       return out.toDataURL("image/jpeg", 0.9);
+    }
+
+    function exportUncroppedDataUrl() {
+      const srcW = orientedCanvas.width;
+      const srcH = orientedCanvas.height;
+      const maxEdge = 1280;
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(srcW * scale));
+      out.height = Math.max(1, Math.round(srcH * scale));
+      const outCtx = out.getContext("2d");
+      outCtx.fillStyle = "#ffffff";
+      outCtx.fillRect(0, 0, out.width, out.height);
+      outCtx.drawImage(orientedCanvas, 0, 0, out.width, out.height);
+      return out.toDataURL("image/jpeg", 0.88);
     }
 
     // Pan & pinch-to-zoom handlers on viewport
@@ -868,6 +1103,7 @@
     applyBtn.addEventListener("click", async () => {
       if (!orientedCanvas) return;
       applyBtn.disabled = true;
+      noCropBtn.disabled = true;
       applyBtn.textContent = "Загружаем...";
       try {
         const dataUrl = exportCroppedDataUrl();
@@ -877,7 +1113,26 @@
       } catch (err) {
         showToast(err.message || "Не удалось сохранить фото");
         applyBtn.disabled = false;
+        noCropBtn.disabled = false;
         applyBtn.textContent = "Применить";
+      }
+    });
+
+    noCropBtn.addEventListener("click", async () => {
+      if (!orientedCanvas) return;
+      applyBtn.disabled = true;
+      noCropBtn.disabled = true;
+      noCropBtn.textContent = "Загружаем оригинал...";
+      try {
+        const dataUrl = exportUncroppedDataUrl();
+        await onConfirm(dataUrl);
+        haptic("notify", "success");
+        cleanupAndClose();
+      } catch (err) {
+        showToast(err.message || "Не удалось сохранить фото");
+        applyBtn.disabled = false;
+        noCropBtn.disabled = false;
+        noCropBtn.textContent = "Загрузить без обрезки";
       }
     });
 
@@ -998,6 +1253,7 @@
       state.upcomingDates = data.upcoming_dates || [];
       state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
+      if (data.tags_map) state.tagsMap = data.tags_map;
       state.botUsername = data.bot_username || state.botUsername;
       state.dataSig.us = computeUsDataSig(data);
 
@@ -1077,6 +1333,7 @@
       state.upcomingDates = data.upcoming_dates || [];
       state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
+      if (data.tags_map) state.tagsMap = data.tags_map;
       state.dataSig.us = nextSig;
 
       if (prevSpacesSig !== nextSpacesSig) {
@@ -1194,21 +1451,20 @@
   }
 
   // =========================================================================
-  // 1. Onboarding View (Create Space or Enter Invite Code)
+  // 1. Onboarding View (Create Space or Enter Invite Code — Default Hedgehog)
   // =========================================================================
   function renderOnboardingView() {
-    const sp = state.onboardingSpecies;
     const st = state.onboardingSpaceType || "couple";
     const isFriend = st === "friend";
     els.main.innerHTML = `
       <section class="${pageSectionClass("onboarding", "onboarding-wrap")}">
         <div class="card onboarding-hero">
           <div class="onboarding-art-wrap">
-            <img src="/static/assets/pets/welcome_duo.webp" alt="Ёжик и медвежонок" class="onboarding-art" />
+            <img src="/static/assets/pets/welcome_duo.webp" alt="Hedgieship" class="onboarding-art" />
           </div>
           <h1 class="onboarding-title">Hedgieship</h1>
           <p class="onboarding-desc">
-            Нежное пространство для пары или близкого друга: общий питомец, огонёк активности, вишлист, важные даты и списки.
+            Нежное пространство для пары или близкого друга: общий питомец, огонёк активности, места, вишлист, важные даты и списки.
           </p>
 
           <div class="field-label" style="text-align: left; margin-top: 18px; margin-bottom: 8px;">Кто это для вас?</div>
@@ -1225,20 +1481,7 @@
             </button>
           </div>
 
-          <div class="pet-choice-grid" style="margin-top: 10px;">
-            <button type="button" class="pet-choice-card ${sp === "hedgehog" ? "selected" : ""}" data-pick-species="hedgehog">
-              <img src="/static/assets/pets/hedgehog_baby.webp" alt="Ёжик" />
-              <span class="pet-choice-name">Ёжик</span>
-              <span class="pet-choice-sub">Уютный хранитель</span>
-            </button>
-            <button type="button" class="pet-choice-card ${sp === "bear" ? "selected" : ""}" data-pick-species="bear">
-              <img src="/static/assets/pets/bear_baby.webp" alt="Медвежонок" />
-              <span class="pet-choice-name">Медвежонок</span>
-              <span class="pet-choice-sub">Ласковый спутник</span>
-            </button>
-          </div>
-
-          <button id="btn-create-couple" type="button" class="btn btn-primary btn-block">
+          <button id="btn-create-couple" type="button" class="btn btn-primary btn-block" style="margin-top: 6px;">
             ${isFriend ? ICONS.users : ICONS.heartFilled}
             <span>${isFriend ? "Создать пространство (Друг)" : "Создать пространство (Пара)"}</span>
           </button>
@@ -1269,21 +1512,13 @@
       });
     });
 
-    els.main.querySelectorAll("[data-pick-species]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        haptic("select");
-        state.onboardingSpecies = btn.getAttribute("data-pick-species");
-        renderOnboardingView();
-      });
-    });
-
     const createBtn = document.getElementById("btn-create-couple");
     createBtn.addEventListener("click", async () => {
       createBtn.disabled = true;
       try {
         const res = await API.createCouple({
           space_type: state.onboardingSpaceType || "couple",
-          pet_species: state.onboardingSpecies,
+          pet_species: "hedgehog",
         });
         state.couple = res.couple;
         state.pet = res.pet;
@@ -1336,7 +1571,8 @@
     ).join("");
 
     const xpPct = Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100));
-    const species = pet.species === "bear" ? "bear" : "hedgehog";
+    const species = PET_CATALOG.some((p) => p.id === pet.species) ? pet.species : "hedgehog";
+    const sceneImgUrl = pet.scene_image_url || null;
     const myMood = state.moods ? state.moods.my_mood : null;
     const partnerMood = state.moods ? state.moods.partner_mood : null;
 
@@ -1514,15 +1750,16 @@
             </button>
           </div>
 
-          <div class="pet-stage" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
+          <div class="pet-stage ${sceneImgUrl ? "has-scene" : ""}" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
+            ${sceneImgUrl ? `<img src="${esc(sceneImgUrl)}" alt="" class="pet-stage-scene-bg" />` : ""}
             <div class="pet-stage-top">
               <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
                 <span class="status-dot"></span>
                 <span id="pet-status-text">${esc(pet.status_label)}</span>
               </div>
               <button type="button" class="switch-pet-btn" id="btn-switch-pet">
-                ${ICONS.swap}
-                <span>Сменить</span>
+                ${ICONS.palette}
+                <span>Образ</span>
               </button>
             </div>
 
@@ -2134,68 +2371,242 @@
     );
   }
 
-  function openPetCustomizeSheet() {
+  function openPetCustomizeSheet(initialTab = "pets") {
     const pet = state.pet;
     if (!pet) return;
-    let selectedSpecies = pet.species;
+    let activeTab = initialTab === "scenes" ? "scenes" : "pets";
     const stage = pet.stage || "baby";
 
     openSheet(
       `
         <div class="sheet-header">
-          <h3 class="sheet-title">Ваш питомец</h3>
+          <h3 class="sheet-title">Образ питомца</h3>
           <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
         </div>
+        <p class="pet-studio-subtitle">Всё общее и бесплатное — для вас обоих.</p>
 
-        <p style="margin: 0 0 12px; font-size: 13.5px; color: var(--text-secondary);">
-          Вы можете менять вид питомца в любой момент — уровень, опыт и огонёк активности сохранятся.
-        </p>
+        <form id="pet-rename-inline-form" class="pet-rename-bar">
+          <input id="pet-name-input" class="field-input" type="text" maxlength="64" value="${esc(pet.name)}" placeholder="Имя питомца" required />
+          <button type="submit" class="btn btn-soft btn-sm">Сохранить имя</button>
+        </form>
 
-        <div class="pet-choice-grid" style="margin-top: 6px;">
-          <button type="button" class="pet-choice-card ${selectedSpecies === "hedgehog" ? "selected" : ""}" data-sheet-species="hedgehog">
-            <img src="/static/assets/pets/hedgehog_${stage}.webp" alt="Ёжик" />
-            <span class="pet-choice-name">Ёжик</span>
-            <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
+        <div class="segmented-control" style="margin-bottom: 12px;">
+          <button type="button" class="seg-btn ${activeTab === "pets" ? "active" : ""}" data-studio-tab="pets">
+            ${ICONS.heartFilled}
+            <span>Питомцы · 4</span>
           </button>
-          <button type="button" class="pet-choice-card ${selectedSpecies === "bear" ? "selected" : ""}" data-sheet-species="bear">
-            <img src="/static/assets/pets/bear_${stage}.webp" alt="Медвежонок" />
-            <span class="pet-choice-name">Медвежонок</span>
-            <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
+          <button type="button" class="seg-btn ${activeTab === "scenes" ? "active" : ""}" data-studio-tab="scenes">
+            ${ICONS.image}
+            <span>Сцены · 4</span>
           </button>
         </div>
 
-        <form id="pet-customize-form">
-          <div class="field">
-            <label class="field-label" for="pet-name-input">Имя питомца</label>
-            <input id="pet-name-input" class="field-input" type="text" maxlength="64" value="${esc(pet.name)}" required />
-          </div>
-          <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
-        </form>
+        <div id="pet-studio-body"></div>
       `,
       (panel) => {
-        panel.querySelectorAll("[data-sheet-species]").forEach((btn) => {
+        const body = panel.querySelector("#pet-studio-body");
+
+        function renderStudioBody() {
+          const curPet = state.pet || pet;
+          const curStage = curPet.stage || stage;
+          const curScene = curPet.scene || "none";
+
+          panel.querySelectorAll("[data-studio-tab]").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-studio-tab") === activeTab);
+          });
+
+          if (activeTab === "pets") {
+            body.innerHTML = `
+              <p style="margin: 0 0 6px; font-size: 13px; color: var(--text-secondary);">
+                Уровень, опыт и огонёк активности сохраняются при смене питомца.
+              </p>
+              <div class="pet-studio-grid">
+                ${PET_CATALOG.map((p) => {
+                  const isActive = curPet.species === p.id;
+                  return `
+                    <button type="button" class="pet-studio-card ${isActive ? "selected" : ""}" data-pick-studio-pet="${p.id}">
+                      <div class="pet-studio-thumb is-pet">
+                        <img src="/static/assets/pets/${p.id}_${curStage}.webp" alt="${esc(p.label)}" />
+                      </div>
+                      <div class="pet-studio-card-body">
+                        <div class="pet-studio-card-title">${esc(p.label)}</div>
+                        <div class="pet-studio-card-state ${isActive ? "active" : ""}">
+                          ${isActive ? `<span class="pet-studio-dot"></span><span>Выбран</span>` : `<span>${esc(p.sub)}</span>`}
+                        </div>
+                      </div>
+                    </button>`;
+                }).join("")}
+              </div>`;
+
+            body.querySelectorAll("[data-pick-studio-pet]").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const sp = btn.getAttribute("data-pick-studio-pet");
+                if (!sp || sp === state.pet.species) return;
+                haptic("select");
+                btn.disabled = true;
+                try {
+                  const res = await API.updatePet({ species: sp });
+                  state.pet = res.pet;
+                  renderStudioBody();
+                  renderUsView();
+                  haptic("notify", "success");
+                  showToast(`Питомец: ${res.pet.species_label}`, true);
+                } catch (err) {
+                  showToast(err.message);
+                  btn.disabled = false;
+                }
+              });
+            });
+          } else {
+            body.innerHTML = `
+              <p style="margin: 0 0 6px; font-size: 13px; color: var(--text-secondary);">
+                Фон за спиной питомца на главном экране — нажмите на сцену для предпросмотра.
+              </p>
+              <button type="button" class="scene-none-row ${curScene === "none" ? "selected" : ""}" id="btn-scene-none">
+                <div>
+                  <div class="pet-studio-card-title" style="font-size: 14px;">Без фона</div>
+                  <div style="font-size: 12px; color: var(--text-secondary);">Чистый пастельный фон в цветах темы</div>
+                </div>
+                <span class="pet-studio-card-state ${curScene === "none" ? "active" : ""}" style="margin: 0;">
+                  ${curScene === "none" ? `<span class="pet-studio-dot"></span><span>Выбрано</span>` : `<span>Выбрать</span>`}
+                </span>
+              </button>
+              <div class="pet-studio-grid">
+                ${SCENE_CATALOG.map((sc) => {
+                  const isActive = curScene === sc.id;
+                  return `
+                    <button type="button" class="pet-studio-card ${isActive ? "selected" : ""}" data-preview-scene="${sc.id}">
+                      <div class="pet-studio-thumb is-scene">
+                        <img src="${esc(sc.image_url)}" alt="${esc(sc.label)}" />
+                      </div>
+                      <div class="pet-studio-card-body">
+                        <div class="pet-studio-card-title">${esc(sc.label)}</div>
+                        <div class="pet-studio-card-state ${isActive ? "active" : ""}">
+                          ${isActive ? `<span class="pet-studio-dot"></span><span>Выбрано</span>` : `<span>Посмотреть</span>`}
+                        </div>
+                      </div>
+                    </button>`;
+                }).join("")}
+              </div>`;
+
+            const noneBtn = body.querySelector("#btn-scene-none");
+            if (noneBtn) {
+              noneBtn.addEventListener("click", async () => {
+                if (state.pet.scene === "none") return;
+                haptic("select");
+                try {
+                  const res = await API.updatePet({ scene: "none" });
+                  state.pet = res.pet;
+                  renderStudioBody();
+                  renderUsView();
+                  haptic("notify", "success");
+                  showToast("Установлен стандартный фон");
+                } catch (err) {
+                  showToast(err.message);
+                }
+              });
+            }
+
+            body.querySelectorAll("[data-preview-scene]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const scId = btn.getAttribute("data-preview-scene");
+                const scObj = SCENE_CATALOG.find((x) => x.id === scId);
+                if (scObj) {
+                  haptic("select");
+                  openScenePreviewSheet(scObj);
+                }
+              });
+            });
+          }
+        }
+
+        panel.querySelectorAll("[data-studio-tab]").forEach((btn) => {
           btn.addEventListener("click", () => {
             haptic("select");
-            selectedSpecies = btn.getAttribute("data-sheet-species");
-            panel.querySelectorAll("[data-sheet-species]").forEach((b) => {
-              b.classList.toggle("selected", b.getAttribute("data-sheet-species") === selectedSpecies);
-            });
+            activeTab = btn.getAttribute("data-studio-tab") || "pets";
+            renderStudioBody();
           });
         });
 
-        panel.querySelector("#pet-customize-form").addEventListener("submit", async (ev) => {
+        panel.querySelector("#pet-rename-inline-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const nameVal = panel.querySelector("#pet-name-input").value.trim();
+          if (!nameVal) return;
           try {
-            const res = await API.updatePet({ name: nameVal || pet.name, species: selectedSpecies });
+            const res = await API.updatePet({ name: nameVal });
             state.pet = res.pet;
             haptic("notify", "success");
-            closeSheet();
             renderUsView();
-            showToast("Питомец обновлён");
+            showToast(`Имя сохранено: ${res.pet.name}`);
           } catch (err) {
             showToast(err.message);
           }
+        });
+
+        renderStudioBody();
+      }
+    );
+  }
+
+  function openScenePreviewSheet(sceneObj) {
+    const pet = state.pet;
+    if (!pet || !sceneObj) return;
+    const isActive = pet.scene === sceneObj.id;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${esc(sceneObj.label)}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <div class="scene-preview-stage">
+          <img src="${esc(sceneObj.image_url)}" alt="${esc(sceneObj.label)}" class="scene-preview-bg" />
+          <img src="${esc(pet.image_url)}" alt="${esc(pet.name)}" class="scene-preview-pet" />
+        </div>
+
+        <div class="scene-preview-features">
+          <div class="scene-feature-row">
+            <span class="scene-feature-icon">${ICONS.image}</span>
+            <span>Фон за питомцем на главном экране</span>
+          </div>
+          <div class="scene-feature-row">
+            <span class="scene-feature-icon">${ICONS.users}</span>
+            <span>Одна общая сцена у вас обоих</span>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 9px;">
+          <button type="button" class="btn ${isActive ? "btn-sage" : "btn-primary"} btn-block" id="btn-apply-scene" ${isActive ? "disabled" : ""}>
+            ${isActive ? `${ICONS.check}<span>Сцена уже выбрана</span>` : `<span>Выбрать сцену</span>`}
+          </button>
+          <button type="button" class="btn btn-soft btn-block btn-sm" id="btn-back-to-scenes" style="height: 40px;">
+            ${ICONS.chevronLeft}
+            <span>Ко всем сценам</span>
+          </button>
+        </div>
+      `,
+      (panel) => {
+        const applyBtn = panel.querySelector("#btn-apply-scene");
+        if (applyBtn && !isActive) {
+          applyBtn.addEventListener("click", async () => {
+            applyBtn.disabled = true;
+            try {
+              const res = await API.updatePet({ scene: sceneObj.id });
+              state.pet = res.pet;
+              haptic("notify", "success");
+              closeSheet();
+              renderUsView();
+              showToast(`Сцена установлена: ${sceneObj.label}`, true);
+            } catch (err) {
+              showToast(err.message);
+              applyBtn.disabled = false;
+            }
+          });
+        }
+        panel.querySelector("#btn-back-to-scenes").addEventListener("click", () => {
+          haptic("select");
+          openPetCustomizeSheet("scenes");
         });
       }
     );
@@ -2486,6 +2897,7 @@
   }
 
   function renderShoppingRow(item) {
+    const tagsHtml = renderTagChipsHtml(item.tags);
     return `
       <div class="check-row ${item.is_bought ? "done" : ""}">
         <button type="button" class="round-check ${item.is_bought ? "checked" : ""}"
@@ -2494,6 +2906,7 @@
         </button>
         <div class="check-row-body">
           <div class="check-row-title">${esc(item.title)}</div>
+          ${tagsHtml}
         </div>
         ${item.added_by ? renderAvatar(item.added_by, "mini-dot-avatar") : ""}
         <button type="button" class="row-delete-btn" data-del-shop="${item.id}" aria-label="Удалить">
@@ -2504,6 +2917,7 @@
 
   function renderTodoRow(item) {
     const assigneeLabel = item.assigned_to ? item.assigned_to.display_name : "Общее";
+    const tagsHtml = renderTagChipsHtml(item.tags);
     return `
       <div class="check-row ${item.is_done ? "done" : ""}">
         <button type="button" class="round-check ${item.is_done ? "checked" : ""}"
@@ -2516,6 +2930,7 @@
             ${item.priority === "high" ? `<span class="priority-pill">Важное</span>` : ""}
             <span>${esc(assigneeLabel)}</span>
           </div>
+          ${tagsHtml}
         </div>
         <button type="button" class="row-delete-btn" data-del-todo="${item.id}" aria-label="Удалить">
           ${ICONS.trash}
@@ -2557,10 +2972,12 @@
               ${categories.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
             </select>
           </div>
+          ${renderTagPickerHtml("shopping", [])}
           <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
         </form>
       `,
       (panel) => {
+        const tagPicker = mountTagPicker(panel, "shopping", []);
         panel.querySelector("#sheet-shop-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const fd = new FormData(ev.target);
@@ -2569,6 +2986,7 @@
               title: fd.get("title"),
               list_type: fd.get("list_type"),
               category: fd.get("category") || null,
+              tags: tagPicker.getTags(),
             });
             haptic("notify", "success");
             closeSheet();
@@ -2607,10 +3025,12 @@
             <span class="toggle-row-text">Отметить как важное</span>
             <span class="toggle-switch" id="todo-priority-switch"></span>
           </div>
+          ${renderTagPickerHtml("todos", [])}
           <button type="submit" class="btn btn-primary btn-block">Добавить задачу</button>
         </form>
       `,
       (panel) => {
+        const tagPicker = mountTagPicker(panel, "todos", []);
         const sw = panel.querySelector("#todo-priority-switch");
         panel.querySelector("#todo-priority-toggle").addEventListener("click", () => {
           highPriority = !highPriority;
@@ -2625,6 +3045,7 @@
               title: fd.get("title"),
               assigned_to_user_id: rawAssignee ? Number(rawAssignee) : null,
               priority: highPriority ? "high" : "normal",
+              tags: tagPicker.getTags(),
             });
             haptic("notify", "success");
             closeSheet();
@@ -2655,7 +3076,8 @@
         if (state.placesKindFilter === "spontaneous" && item.place_kind !== "spontaneous") return false;
       }
       if (query) {
-        const hay = `${item.title || ""} ${item.location || ""} ${item.description || ""}`.toLowerCase();
+        const tagsStr = Array.isArray(item.tags) ? item.tags.join(" ") : "";
+        const hay = `${item.title || ""} ${item.location || ""} ${item.description || ""} ${tagsStr}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -2723,10 +3145,18 @@
     const locChip = item.location
       ? `<span class="place-meta-chip">${ICONS.mapPin}<span>${esc(item.location)}</span></span>`
       : "";
+    const budgetParts = [];
+    if (item.budget_tier_label) budgetParts.push(item.budget_tier_label);
+    if (item.budget_display) budgetParts.push(item.budget_display);
+    const budgetChip =
+      isTrip && !item.is_masked_surprise && budgetParts.length > 0
+        ? `<span class="place-meta-chip budget-${esc(item.budget_tier || "medium")}">${ICONS.wallet}<span>${esc(budgetParts.join(" · "))}</span></span>`
+        : "";
     const hasReminders = Boolean(item.event_date && !item.is_visited && (item.remind_day_before || item.remind_2h_before));
     const remindChip = hasReminders
       ? `<span class="place-meta-chip bell-chip">${ICONS.bell}<span>Напоминания</span></span>`
       : "";
+    const tagsHtml = !item.is_masked_surprise ? renderTagChipsHtml(item.tags) : "";
 
     const authorAvatar = item.created_by_avatar_url
       ? `<span class="avatar-circle mini-dot-avatar"><img src="${esc(item.created_by_avatar_url)}" alt="${esc(item.created_by_name)}" /></span>`
@@ -2753,10 +3183,11 @@
         <div class="place-card-body" data-open-place="${item.id}">
           <h3 class="place-card-title">${esc(item.title)}</h3>
           ${
-            dateChip || locChip || remindChip
-              ? `<div class="place-meta-chips">${dateChip}${locChip}${remindChip}</div>`
+            dateChip || locChip || budgetChip || remindChip
+              ? `<div class="place-meta-chips">${dateChip}${locChip}${budgetChip}${remindChip}</div>`
               : ""
           }
+          ${tagsHtml}
           ${item.description ? `<p class="place-card-desc">${esc(item.description)}</p>` : ""}
           <div class="place-card-footer">
             <span class="place-author">
@@ -3068,14 +3499,27 @@
 
         <h2 class="place-card-title" style="font-size: 21px; margin-bottom: 10px;">${esc(item.title)}</h2>
 
-        <div class="place-meta-chips" style="margin-bottom: 12px;">
+        <div class="place-meta-chips" style="margin-bottom: 10px;">
           ${
             item.date_label
               ? `<span class="place-meta-chip">${item.event_time ? ICONS.clock : ICONS.calendar}<span>${esc(item.date_label)}${item.event_time ? ` · ${esc(item.event_time)}` : ""}</span></span>`
               : ""
           }
           ${item.location ? `<span class="place-meta-chip">${ICONS.mapPin}<span>${esc(item.location)}</span></span>` : ""}
+          ${
+            isTrip && !item.is_masked_surprise && (item.budget_tier_label || item.budget_display)
+              ? `<span class="place-meta-chip budget-${esc(item.budget_tier || "medium")}">${ICONS.wallet}<span>${esc(
+                  [item.budget_tier_label, item.budget_display].filter(Boolean).join(" · ")
+                )}</span></span>`
+              : ""
+          }
         </div>
+
+        ${
+          !item.is_masked_surprise && Array.isArray(item.tags) && item.tags.length > 0
+            ? `<div style="margin-bottom: 12px;">${renderTagChipsHtml(item.tags)}</div>`
+            : ""
+        }
 
         ${item.description ? `<div class="place-detail-desc">${esc(item.description)}</div>` : ""}
 
@@ -3213,6 +3657,9 @@
     let remindDay = existing ? Boolean(existing.remind_day_before) : true;
     let remind2h = existing ? Boolean(existing.remind_2h_before) : true;
     let uploadedImageUrl = existing && existing.image_url ? existing.image_url : "";
+    let budgetTier = existing && existing.budget_tier ? existing.budget_tier : "";
+    const defaultBudgetCurr =
+      (existing && existing.budget_currency) || (state.couple && state.couple.currency) || "BYN";
 
     openSheet(
       `
@@ -3266,7 +3713,7 @@
           </div>
 
           <div class="field ${activeSec === "date" ? "" : "hidden"}" id="place-date-fields-date">
-            <div class="field-row-2">
+            <div class="field-row-equal">
               <div>
                 <label class="field-label">День встречи</label>
                 <input
@@ -3291,9 +3738,9 @@
           </div>
 
           <div class="field ${activeSec === "trip" ? "" : "hidden"}" id="place-date-fields-trip">
-            <div class="field-row-2">
+            <div class="field-row-equal">
               <div>
-                <label class="field-label">Дата начала</label>
+                <label class="field-label">Начало</label>
                 <input
                   name="event_date_trip"
                   id="place-ev-date-2"
@@ -3303,7 +3750,7 @@
                 />
               </div>
               <div>
-                <label class="field-label">Дата окончания</label>
+                <label class="field-label">Окончание</label>
                 <input
                   name="end_date"
                   id="place-end-date"
@@ -3312,6 +3759,35 @@
                   value="${esc(existing && existing.end_date ? existing.end_date : "")}"
                 />
               </div>
+            </div>
+          </div>
+
+          <div class="field ${activeSec === "trip" ? "" : "hidden"}" id="place-budget-wrap">
+            <label class="field-label">Примерный бюджет</label>
+            <div class="budget-tier-grid" id="place-budget-tier-grid">
+              ${BUDGET_TIERS.map(
+                (t) => `
+                  <button type="button" class="budget-tier-btn ${budgetTier === t.id ? `active ${t.cls}` : ""}" data-budget-tier="${t.id}">
+                    ${esc(t.label)}
+                  </button>`
+              ).join("")}
+            </div>
+            <div class="field-row-2">
+              <input
+                name="budget_amount"
+                id="place-budget-amount"
+                class="field-input"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Точная сумма (необязательно)"
+                value="${existing && existing.budget_amount !== null && existing.budget_amount !== undefined ? esc(existing.budget_amount) : ""}"
+              />
+              <select name="budget_currency" id="place-budget-currency" class="field-select">
+                ${CURRENCIES.map(
+                  (c) => `<option value="${c.code}" ${defaultBudgetCurr === c.code ? "selected" : ""}>${c.code}</option>`
+                ).join("")}
+              </select>
             </div>
           </div>
 
@@ -3326,6 +3802,8 @@
               <span class="toggle-switch ${isSurprise ? "on" : ""}" id="place-surprise-switch"></span>
             </div>
           </div>
+
+          ${renderTagPickerHtml("places", existing && Array.isArray(existing.tags) ? existing.tags : [])}
 
           <div class="field">
             <label class="field-label">Описание и заметки</label>
@@ -3417,11 +3895,29 @@
         const kindSeg = panel.querySelector("#place-kind-seg");
         const dateBox = panel.querySelector("#place-date-fields-date");
         const tripBox = panel.querySelector("#place-date-fields-trip");
+        const budgetWrap = panel.querySelector("#place-budget-wrap");
         const surpriseWrap = panel.querySelector("#place-surprise-wrap");
         const titleLabel = panel.querySelector("#place-title-label");
         const titleInput = panel.querySelector("#place-title-input");
         const locLabel = panel.querySelector("#place-loc-label");
         const locInput = panel.querySelector("#place-loc-input");
+        const tagPicker = mountTagPicker(
+          panel,
+          "places",
+          existing && Array.isArray(existing.tags) ? existing.tags : []
+        );
+
+        panel.querySelectorAll("[data-budget-tier]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            haptic("select");
+            const val = btn.getAttribute("data-budget-tier") || "";
+            budgetTier = budgetTier === val ? "" : val;
+            panel.querySelectorAll("[data-budget-tier]").forEach((b) => {
+              const id = b.getAttribute("data-budget-tier");
+              b.className = `budget-tier-btn ${budgetTier === id ? `active tier-${id}` : ""}`;
+            });
+          });
+        });
 
         function renderKindButtons() {
           const opts =
@@ -3462,6 +3958,7 @@
           });
           dateBox.classList.toggle("hidden", isTrip);
           tripBox.classList.toggle("hidden", !isTrip);
+          if (budgetWrap) budgetWrap.classList.toggle("hidden", !isTrip);
           surpriseWrap.classList.toggle("hidden", isTrip);
           titleLabel.textContent = isTrip ? "Город или название поездки *" : "Название места или встречи *";
           titleInput.placeholder = isTrip
@@ -3555,7 +4052,7 @@
                 uploadedImageUrl = res.image_url;
                 urlInput.value = "";
                 preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
-                uploadLabel.textContent = "Фото обрезано и загружено";
+                uploadLabel.textContent = "Фото загружено";
                 syncPhotoControls();
               } catch (err) {
                 uploadLabel.textContent = "Не удалось загрузить";
@@ -3599,6 +4096,11 @@
               : String(fd.get("event_date_date") || "").trim();
           const rawEvTime = activeSec === "date" ? String(fd.get("event_time") || "").trim() : "";
           const rawEndDate = activeSec === "trip" ? String(fd.get("end_date") || "").trim() : "";
+          const rawBudgetAmt = activeSec === "trip" ? String(fd.get("budget_amount") || "").trim() : "";
+          const budgetAmountVal = rawBudgetAmt !== "" ? Number(rawBudgetAmt) : null;
+          const budgetCurrencyVal = activeSec === "trip" ? String(fd.get("budget_currency") || defaultBudgetCurr) : null;
+          const budgetTierVal = activeSec === "trip" && budgetTier ? budgetTier : null;
+          const pickedTags = tagPicker.getTags();
 
           try {
             if (isEdit) {
@@ -3613,6 +4115,12 @@
                 clear_event_time: !rawEvTime,
                 end_date: rawEndDate || null,
                 clear_end_date: !rawEndDate,
+                budget_tier: budgetTierVal,
+                clear_budget_tier: !budgetTierVal,
+                budget_amount: budgetAmountVal,
+                clear_budget_amount: budgetAmountVal === null,
+                budget_currency: budgetCurrencyVal,
+                tags: pickedTags,
                 description,
                 url,
                 image_url: uploadedImageUrl,
@@ -3630,6 +4138,10 @@
                 event_date: rawEvDate || null,
                 event_time: rawEvTime || null,
                 end_date: rawEndDate || null,
+                budget_tier: budgetTierVal,
+                budget_amount: budgetAmountVal,
+                budget_currency: budgetCurrencyVal,
+                tags: pickedTags,
                 description: description || null,
                 url: url || null,
                 image_url: uploadedImageUrl || null,
@@ -4557,6 +5069,7 @@
           <div class="wish-title">${esc(w.title)}</div>
           ${w.category === "gifts" && w.price_display ? `<div class="wish-price">${esc(w.price_display)}</div>` : ""}
           ${w.category !== "gifts" && w.note ? `<div class="wish-note-preview">${esc(w.note)}</div>` : ""}
+          ${renderTagChipsHtml(w.tags)}
           ${
             showAuthor || (w.category !== "gifts" && w.link)
               ? `
@@ -4825,6 +5338,12 @@
         </div>
 
         ${
+          Array.isArray(wish.tags) && wish.tags.length > 0
+            ? `<div style="margin-bottom: 12px;">${renderTagChipsHtml(wish.tags)}</div>`
+            : ""
+        }
+
+        ${
           wish.note
             ? `<p style="margin: 0 0 16px; font-size: 14.5px; color: var(--text-secondary); white-space: pre-line; line-height: 1.5;">${esc(wish.note)}</p>`
             : ""
@@ -5037,6 +5556,8 @@
             />
           </div>
 
+          ${renderTagPickerHtml("wishlist", existing && Array.isArray(existing.tags) ? existing.tags : [])}
+
           <div class="toggle-row" id="wish-priority-toggle">
             <span class="toggle-row-text">${esc(meta.priorityToggleLabel)}</span>
             <span class="toggle-switch ${isHighPriority ? "on" : ""}" id="wish-priority-switch"></span>
@@ -5048,6 +5569,11 @@
         </form>
       `,
       (panel) => {
+        const tagPicker = mountTagPicker(
+          panel,
+          "wishlist",
+          existing && Array.isArray(existing.tags) ? existing.tags : []
+        );
         panel.querySelectorAll("[data-form-cat]").forEach((btn) => {
           btn.addEventListener("click", () => {
             const nextCat = btn.getAttribute("data-form-cat");
@@ -5098,7 +5624,7 @@
                 uploadedImageUrl = res.image_url;
                 urlInput.value = "";
                 preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
-                uploadLabel.textContent = "Фото обрезано и загружено";
+                uploadLabel.textContent = "Фото загружено";
                 const recropBtn = panel.querySelector("#wish-recrop-btn");
                 if (recropBtn) recropBtn.classList.remove("hidden");
               } catch (err) {
@@ -5143,6 +5669,7 @@
             image_url: finalImageUrl,
             note: String(fd.get("note") || "").trim() || null,
             priority: isHighPriority ? "high" : "normal",
+            tags: tagPicker.getTags(),
           };
           try {
             if (isEdit) {
@@ -5202,6 +5729,7 @@
               <div class="date-info" data-edit-date="${d.id}">
                 <div class="date-title">${esc(d.title)}</div>
                 <div class="date-sub">${esc(d.recurrence_label)}</div>
+                ${renderTagChipsHtml(d.tags)}
               </div>
               <span class="date-countdown ${esc(d.status_kind)}">${esc(d.status_text)}</span>
               <button type="button" class="row-delete-btn" data-del-date="${d.id}" aria-label="Удалить">
@@ -5299,10 +5827,16 @@
               existing && existing.note ? existing.note : ""
             )}</textarea>
           </div>
+          ${renderTagPickerHtml("dates", existing && Array.isArray(existing.tags) ? existing.tags : [])}
           <button type="submit" class="btn btn-primary btn-block">Сохранить</button>
         </form>
       `,
       (panel) => {
+        const tagPicker = mountTagPicker(
+          panel,
+          "dates",
+          existing && Array.isArray(existing.tags) ? existing.tags : []
+        );
         const sw = panel.querySelector("#date-recur-switch");
         panel.querySelector("#date-recur-toggle").addEventListener("click", () => {
           isRecurring = !isRecurring;
@@ -5327,6 +5861,7 @@
             is_recurring: isRecurring,
             category: selectedCat,
             note: String(fd.get("note") || "").trim() || null,
+            tags: tagPicker.getTags(),
           };
           try {
             if (isEdit) {
@@ -5446,7 +5981,6 @@
 
   function openCreateSpaceSheet() {
     let pickedType = "couple";
-    let pickedSpecies = "hedgehog";
 
     openSheet(
       `
@@ -5485,22 +6019,6 @@
           </div>
 
           <div class="field">
-            <label class="field-label">Выберите общего питомца</label>
-            <div class="pet-choice-grid" style="margin: 0;">
-              <button type="button" class="pet-choice-card selected" data-new-species="hedgehog">
-                <img src="/static/assets/pets/hedgehog_baby.webp" alt="Ёжик" />
-                <span class="pet-choice-name">Ёжик</span>
-                <span class="pet-choice-sub">Уютный хранитель</span>
-              </button>
-              <button type="button" class="pet-choice-card" data-new-species="bear">
-                <img src="/static/assets/pets/bear_baby.webp" alt="Медвежонок" />
-                <span class="pet-choice-name">Медвежонок</span>
-                <span class="pet-choice-sub">Ласковый спутник</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="field">
             <label class="field-label">Имя питомца</label>
             <input
               name="pet_name"
@@ -5510,6 +6028,9 @@
               value="Пушистик"
               placeholder="Пушистик"
             />
+            <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 6px;">
+              По умолчанию поселится ёжик — внутри приложения его можно бесплатно сменить на медвежонка, котика или собачку и выбрать фон.
+            </div>
           </div>
 
           <button type="submit" class="btn btn-primary btn-block" id="btn-submit-new-space">
@@ -5532,16 +6053,6 @@
           });
         });
 
-        panel.querySelectorAll("[data-new-species]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            haptic("select");
-            pickedSpecies = btn.getAttribute("data-new-species") || "hedgehog";
-            panel.querySelectorAll("[data-new-species]").forEach((b) => {
-              b.classList.toggle("selected", b.getAttribute("data-new-species") === pickedSpecies);
-            });
-          });
-        });
-
         panel.querySelector("#create-space-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const submitBtn = panel.querySelector("#btn-submit-new-space");
@@ -5553,7 +6064,7 @@
             const res = await API.createCouple({
               space_type: pickedType,
               couple_name: coupleName || null,
-              pet_species: pickedSpecies,
+              pet_species: "hedgehog",
               pet_name: petName,
             });
             clearSpaceCaches();

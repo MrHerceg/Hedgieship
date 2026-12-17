@@ -204,5 +204,29 @@ window.HedgeIcons = {
       <circle cx="11" cy="11" r="6.8"/>
       <path d="m20 20-4.2-4.2"/>
     </svg>`,
+  image: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="4.5" width="18" height="15" rx="3"/>
+      <circle cx="8.5" cy="9.5" r="1.5"/>
+      <path d="m21 15.5-5-5L7 19.5"/>
+    </svg>`,
+  tag: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12.2 3.5H5.5a2 2 0 0 0-2 2v6.7a2 2 0 0 0 .58 1.41l6.9 6.9a2 2 0 0 0 2.83 0l6.1-6.1a2 2 0 0 0 0-2.83l-6.9-6.9a2 2 0 0 0-1.41-.58Z"/>
+      <circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/>
+    </svg>`,
+  wallet: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="6" width="18" height="13" rx="3"/>
+      <path d="M16 12.5h5M6 6V5a2 2 0 0 1 2-2h9"/>
+      <circle cx="16.5" cy="12.5" r="1" fill="currentColor" stroke="none"/>
+    </svg>`,
+  palette: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 0 0 18h1.2a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3H18a3 3 0 0 0 3-3A8.3 8.3 0 0 0 12 3Z"/>
+      <circle cx="7.8" cy="10.5" r="1.1" fill="currentColor" stroke="none"/>
+      <circle cx="11.2" cy="7.5" r="1.1" fill="currentColor" stroke="none"/>
+      <circle cx="15.5" cy="9" r="1.1" fill="currentColor" stroke="none"/>
+    </svg>`,
 };
 
