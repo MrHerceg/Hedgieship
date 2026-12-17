@@ -1,10 +1,11 @@
-"""Shared pet endpoints: state, tap-to-feed (30+30), switch species, rename."""
+"""Shared pet endpoints: state, tap-to-feed (30+30), streak calendar, freezes, switch species."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +17,9 @@ from app.services.notifier import send_telegram_message
 from app.services.pet_logic import (
     SPECIES_META,
     VALID_SPECIES,
+    apply_streak_freeze,
     get_or_create_pet,
+    get_streak_calendar,
     process_pet_tap,
     serialize_pet_state,
 )
@@ -33,6 +36,10 @@ class UpdatePetRequest(BaseModel):
     species: str | None = Field(default=None)
 
 
+class FreezeDayRequest(BaseModel):
+    freeze_date: date
+
+
 @router.get("")
 async def get_pet(
     current_user: User = Depends(get_current_user),
@@ -42,6 +49,52 @@ async def get_pet(
     pet_data = await serialize_pet_state(db, couple, current_user)
     await db.commit()
     return {"pet": pet_data}
+
+
+@router.get("/streak-calendar")
+async def get_pet_streak_calendar(
+    year: int | None = Query(default=None, ge=2020, le=2100),
+    month: int | None = Query(default=None, ge=1, le=12),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    cal = await get_streak_calendar(db=db, couple=couple, current_user=current_user, year=year, month=month)
+    return {"calendar": cal}
+
+
+@router.post("/freeze")
+async def freeze_streak_day(
+    body: FreezeDayRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    try:
+        result = await apply_streak_freeze(
+            db=db,
+            couple=couple,
+            current_user=current_user,
+            freeze_date=body.freeze_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    partner_tg_id = result.pop("partner_telegram_id", None)
+    freeze_label = result.pop("freeze_date_label", body.freeze_date.isoformat())
+    pet_state = result["pet"]
+
+    if partner_tg_id:
+        background_tasks.add_task(
+            send_telegram_message,
+            partner_tg_id,
+            f"{current_user.display_name} использовал(а) заморозку огонька за {freeze_label}. "
+            f"Огонёк активности: {pet_state['streak_days']} дн. "
+            f"Осталось заморозок: {pet_state['freezes_remaining']} из {pet_state['freezes_total']}.",
+        )
+
+    return result
 
 
 @router.post("/tap")
@@ -117,4 +170,3 @@ async def update_pet(
             )
 
     return {"pet": state}
-

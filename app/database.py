@@ -90,6 +90,22 @@ async def _run_safe_migrations(conn) -> None:
             text("ALTER TABLE wishlist_items MODIFY COLUMN note VARCHAR(600) NULL")
         )
 
+    # 3. Add pets.freezes_remaining (default 3 freezes per couple) if upgrading
+    freeze_col = await conn.execute(
+        text(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA = :db AND TABLE_NAME = 'pets' AND COLUMN_NAME = 'freezes_remaining'"
+        ),
+        {"db": settings.mysql_database},
+    )
+    if freeze_col.scalar_one() == 0:
+        await conn.execute(
+            text(
+                "ALTER TABLE pets "
+                "ADD COLUMN freezes_remaining INT NOT NULL DEFAULT 3 AFTER best_streak"
+            )
+        )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""

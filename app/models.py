@@ -77,12 +77,28 @@ class Pet(Base):
     total_xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     streak_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     best_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    freezes_remaining: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     last_streak_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
     couple: Mapped[Couple] = relationship("Couple", back_populates="pet")
+
+
+class PetStreakFreeze(Base):
+    __tablename__ = "pet_streak_freezes"
+    __table_args__ = (UniqueConstraint("pet_id", "freeze_date", name="uq_pet_freeze_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pet_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pets.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    freeze_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    used_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
 
 class PetDailyFeed(Base):
