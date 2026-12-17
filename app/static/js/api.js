@@ -81,6 +81,9 @@
     updateWish: (id, payload) => request("PATCH", `/wishlist/${id}`, payload),
     reserveWish: (id, reserved) => request("POST", `/wishlist/${id}/reserve`, { reserved }),
     deleteWish: (id) => request("DELETE", `/wishlist/${id}`),
+
+    getCheckins: () => request("GET", "/checkins"),
+    submitCheckin: (payload) => request("POST", "/checkins/current", payload),
   };
 })();
 

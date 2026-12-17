@@ -138,5 +138,13 @@ window.HedgeIcons = {
       <path d="M6 2v14a2 2 0 0 0 2 2h14"/>
       <path d="M18 22V8a2 2 0 0 0-2-2H2"/>
     </svg>`,
+  chartLine: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 19.5h16"/>
+      <path d="m4.5 15 4.8-5.2 4 3.2 6.2-7"/>
+      <circle cx="9.3" cy="9.8" r="1.4" fill="currentColor" stroke="none"/>
+      <circle cx="13.3" cy="13" r="1.4" fill="currentColor" stroke="none"/>
+      <circle cx="19.5" cy="6" r="1.4" fill="currentColor" stroke="none"/>
+    </svg>`,
 };
 

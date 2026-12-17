@@ -37,6 +37,7 @@
     pet: null,
     moods: null,
     upcomingDates: [],
+    checkinBrief: null,
     botUsername: "Hedgieship_bot",
 
     activeTab: "us",
@@ -46,11 +47,19 @@
     wishOwnerTab: "mine", // mine | partner (gifts)
     wishWatchFilter: "active", // active | done (watch)
     wishDreamFilter: "all", // all | mine | partner (dreams)
+    checkinSubTab: "survey", // survey | charts
+    checkinEditing: false,
+    checkinDraft: {},
+    checkinDraftNote: "",
+    chartMode: "week", // week | all
+    chartWeekStart: null,
+    chartInspectIdx: 0,
     onboardingSpecies: "hedgehog",
 
     homeData: null,
     wishlistData: null,
     datesData: null,
+    checkinsData: null,
 
     // Optimistic pet tapping queue
     pendingTaps: 0,
@@ -799,6 +808,9 @@
     } else if (tab === "home") {
       renderHomeView();
       await loadHomeData();
+    } else if (tab === "checkins") {
+      renderCheckinsView();
+      await loadCheckinsData();
     } else if (tab === "wishlist") {
       renderWishlistView();
       await loadWishlistData();
@@ -819,6 +831,7 @@
       state.pet = data.pet;
       state.moods = data.moods;
       state.upcomingDates = data.upcoming_dates || [];
+      state.checkinBrief = data.checkin_brief || null;
       state.botUsername = data.bot_username || state.botUsername;
 
       if (state.user && state.user.theme) {
@@ -854,6 +867,7 @@
       }
       state.moods = data.moods;
       state.upcomingDates = data.upcoming_dates || [];
+      state.checkinBrief = data.checkin_brief || null;
       updateHeader();
       if (state.activeTab === "us" && state.couple && state.pendingTaps === 0) {
         renderUsView();
@@ -867,6 +881,29 @@
     try {
       state.homeData = await API.getHome();
       if (state.activeTab === "home") renderHomeView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadCheckinsData() {
+    try {
+      const data = await API.getCheckins();
+      state.checkinsData = data;
+      if (data.current_week) {
+        state.checkinBrief = {
+          week_label: data.current_week.week_label,
+          my_completed: data.current_week.my_completed,
+          partner_completed: data.current_week.partner_completed,
+          both_completed: data.current_week.both_completed,
+        };
+      }
+      // Sync selected chart week to latest unlocked week if unset
+      const unlocked = (data.history || []).filter((w) => w.both_completed);
+      if (unlocked.length > 0 && !unlocked.some((w) => w.week_start === state.chartWeekStart)) {
+        state.chartWeekStart = unlocked[0].week_start;
+      }
+      if (state.activeTab === "checkins") renderCheckinsView();
     } catch (err) {
       showToast(err.message);
     }
@@ -899,6 +936,7 @@
     }
     if (state.activeTab === "us") renderUsView();
     else if (state.activeTab === "home") renderHomeView();
+    else if (state.activeTab === "checkins") renderCheckinsView();
     else if (state.activeTab === "wishlist") renderWishlistView();
     else if (state.activeTab === "dates") renderDatesView();
   }
@@ -1234,6 +1272,34 @@
           ${partnerMoodHtml}
         </div>
 
+        ${
+          state.checkinBrief
+            ? `
+              <div class="card checkin-banner-card">
+                <div class="checkin-banner-left">
+                  <span class="checkin-banner-icon">${ICONS.chartLine}</span>
+                  <div style="min-width: 0;">
+                    <div class="checkin-banner-title">Чек-ин недели · ${esc(state.checkinBrief.week_label)}</div>
+                    <div class="checkin-banner-sub">
+                      ${
+                        state.checkinBrief.both_completed
+                          ? "Ответы обоих открыты — смотрите графики"
+                          : state.checkinBrief.my_completed
+                            ? `Ваши ответы сохранены, ждём ${esc(couple.partner ? couple.partner.display_name : "партнёра")}`
+                            : state.checkinBrief.partner_completed
+                              ? `${esc(couple.partner ? couple.partner.display_name : "Партнёр")} уже прошёл(а) опрос`
+                              : "10 вопросов от 1 до 10 о вашей неделе"
+                      }
+                    </div>
+                  </div>
+                </div>
+                <button type="button" class="btn ${state.checkinBrief.both_completed ? "btn-soft" : "btn-primary"} btn-sm" id="btn-open-weekly-checkin">
+                  ${state.checkinBrief.both_completed ? "Графики" : state.checkinBrief.my_completed ? "Статус" : "Пройти"}
+                </button>
+              </div>`
+            : ""
+        }
+
         ${upcomingHtml}
       </section>
     `;
@@ -1279,6 +1345,13 @@
 
     const goDates = document.getElementById("btn-go-dates");
     if (goDates) goDates.addEventListener("click", () => switchTab("dates"));
+    const goCheckin = document.getElementById("btn-open-weekly-checkin");
+    if (goCheckin) {
+      goCheckin.addEventListener("click", () => {
+        state.checkinSubTab = state.checkinBrief && state.checkinBrief.both_completed ? "charts" : "survey";
+        switchTab("checkins");
+      });
+    }
     els.main.querySelectorAll("[data-jump-dates]").forEach((el) => {
       el.addEventListener("click", () => switchTab("dates"));
     });
@@ -2208,6 +2281,710 @@
         });
       }
     );
+  }
+
+  // =========================================================================
+  // 3b. Weekly Check-In Tab (10 Questions 1-10 Circles + Dual-Line Charts)
+  // =========================================================================
+  function renderCheckinsView() {
+    const data = state.checkinsData;
+    const sub = state.checkinSubTab || "survey";
+
+    let bodyHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем еженедельный опрос...</p></div>`;
+    if (data) {
+      if (sub === "survey") {
+        bodyHtml = renderCheckinSurveyHtml(data);
+      } else {
+        bodyHtml = renderCheckinChartsHtml(data);
+      }
+    }
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Чек-ин пары</h1>
+            <p class="page-subtitle">Еженедельные 10 вопросов и графики гармонии</p>
+          </div>
+        </div>
+
+        <div class="segmented-control">
+          <button type="button" class="seg-btn ${sub === "survey" ? "active" : ""}" data-checkin-sub="survey">
+            ${ICONS.checklist}
+            <span>Опрос недели</span>
+          </button>
+          <button type="button" class="seg-btn ${sub === "charts" ? "active" : ""}" data-checkin-sub="charts">
+            ${ICONS.chartLine}
+            <span>Графики</span>
+          </button>
+        </div>
+
+        ${bodyHtml}
+      </section>
+    `;
+
+    els.main.querySelectorAll("[data-checkin-sub]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.checkinSubTab = btn.getAttribute("data-checkin-sub");
+        state.chartInspectIdx = 0;
+        renderCheckinsView();
+      });
+    });
+
+    if (data) {
+      if (sub === "survey") bindCheckinSurveyEvents(data);
+      else bindCheckinChartsEvents(data);
+    }
+  }
+
+  function renderCheckinSurveyHtml(data) {
+    const cw = data.current_week;
+    const questions = data.questions || [];
+    const partnerName = data.partner_name || "Партнёр";
+
+    const statusBarHtml = `
+      <div class="checkin-status-bar">
+        <div class="partner-feed-chip ${cw.my_completed ? "done" : ""}">
+          <span class="partner-feed-who">
+            ${renderAvatar(state.couple.me, "mini-dot-avatar")}
+            <span>Ты</span>
+          </span>
+          <span>${cw.my_completed ? "пройден" : "ждёт"}</span>
+        </div>
+        <div class="partner-feed-chip ${cw.partner_completed ? "done" : ""}">
+          <span class="partner-feed-who">
+            ${renderAvatar(state.couple.partner, "mini-dot-avatar partner-tint")}
+            <span>${esc(partnerName)}</span>
+          </span>
+          <span>${data.has_partner ? (cw.partner_completed ? "пройден" : "ждёт") : "нет пары"}</span>
+        </div>
+      </div>`;
+
+    // Mode A: Both completed & not editing -> Full mutual unlocked comparison!
+    if (cw.both_completed && !state.checkinEditing) {
+      const notesHtml =
+        cw.my_note || cw.partner_note
+          ? `
+            <div class="card" style="padding: 15px;">
+              <h3 class="mood-card-title" style="margin-bottom: 10px;">Тёплые заметки недели</h3>
+              ${
+                cw.my_note
+                  ? `<div class="note-quote-box"><div class="note-quote-author">${esc(data.me_name)}</div>${esc(cw.my_note)}</div>`
+                  : ""
+              }
+              ${
+                cw.partner_note
+                  ? `<div class="note-quote-box partner" style="margin-bottom: 0;"><div class="note-quote-author">${esc(partnerName)}</div>${esc(cw.partner_note)}</div>`
+                  : ""
+              }
+            </div>`
+          : "";
+
+      const rowsHtml = questions
+        .map((q, idx) => {
+          const myVal = cw.my_answers ? cw.my_answers[q.key] : 0;
+          const pVal = cw.partner_answers ? cw.partner_answers[q.key] : 0;
+          const diff = Math.abs(myVal - pVal);
+          const diffClass = diff === 0 ? "match" : diff >= 3 ? "gap" : "";
+          const diffText = diff === 0 ? "Совпали" : `Разница ${diff}`;
+          return `
+            <div class="card compare-row-card">
+              <div class="compare-row-top">
+                <div class="checkin-q-head" style="margin-bottom: 0; flex: 1;">
+                  <span class="checkin-q-num">${idx + 1}</span>
+                  <p class="checkin-q-text">${esc(q.text)}</p>
+                </div>
+                <span class="compare-diff-pill ${diffClass}">${esc(diffText)}</span>
+              </div>
+              <div class="compare-scores-pair">
+                <div class="compare-score-chip me">
+                  <span>${esc(data.me_name)}</span>
+                  <span class="compare-circle-badge me">${myVal}</span>
+                </div>
+                <div class="compare-score-chip partner">
+                  <span>${esc(partnerName)}</span>
+                  <span class="compare-circle-badge partner">${pVal}</span>
+                </div>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      return `
+        ${statusBarHtml}
+        <div class="compare-summary-grid">
+          <div class="compare-stat-box">
+            <div class="compare-stat-val me">${cw.my_avg.toFixed(1)}</div>
+            <div class="compare-stat-lbl">${esc(data.me_name)}</div>
+          </div>
+          <div class="compare-stat-box">
+            <div class="compare-stat-val partner">${cw.partner_avg.toFixed(1)}</div>
+            <div class="compare-stat-lbl">${esc(partnerName)}</div>
+          </div>
+          <div class="compare-stat-box">
+            <div class="compare-stat-val">${cw.avg_diff !== null ? cw.avg_diff.toFixed(1) : "0.0"}</div>
+            <div class="compare-stat-lbl">Ср. разница</div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary btn-block" style="margin-bottom: 14px;" id="btn-go-checkin-charts">
+          ${ICONS.chartLine}
+          <span>Смотреть на графике (${esc(cw.week_label)})</span>
+        </button>
+
+        ${notesHtml}
+        ${rowsHtml}
+      `;
+    }
+
+    // Mode B: I completed, waiting for partner -> Strictly locked partner results
+    if (cw.my_completed && !state.checkinEditing) {
+      const myRowsHtml = questions
+        .map((q, idx) => {
+          const val = cw.my_answers ? cw.my_answers[q.key] : 0;
+          return `
+            <div class="check-row" style="padding: 10px 0;">
+              <span class="checkin-q-num">${idx + 1}</span>
+              <div class="check-row-body">
+                <div class="check-row-title" style="font-size: 13.5px;">${esc(q.short)}</div>
+              </div>
+              <span class="compare-circle-badge me">${val}</span>
+            </div>`;
+        })
+        .join("");
+
+      return `
+        ${statusBarHtml}
+        <div class="card empty-state" style="padding: 24px 18px;">
+          <div class="empty-state-icon">${ICONS.lock}</div>
+          <h3 class="empty-state-title">Ваши ответы сохранены</h3>
+          <p class="empty-state-desc">
+            Ответы ${esc(partnerName)} и графики за неделю ${esc(cw.week_label)} откроются сразу после того,
+            как оба партнёра пройдут опрос.
+          </p>
+          <div style="margin-top: 14px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+            <span class="chart-score-pill me">Твоя средняя оценка: ${cw.my_avg.toFixed(1)} / 10</span>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" style="margin-top: 14px;" id="btn-edit-my-checkin">
+            ${ICONS.edit}
+            <span>Изменить мои ответы</span>
+          </button>
+        </div>
+
+        <div class="card list-card" style="padding: 8px 16px;">
+          <div class="category-label" style="margin: 8px 0 4px;">Твои ответы (${esc(cw.week_label)})</div>
+          ${myRowsHtml}
+        </div>
+      `;
+    }
+
+    // Mode C: Survey Form (10 questions with 1-10 circles!)
+    const draft = state.checkinDraft || {};
+    const answeredCount = questions.filter((q) => Number(draft[q.key]) >= 1 && Number(draft[q.key]) <= 10).length;
+    const progressPct = Math.round((answeredCount / Math.max(1, questions.length)) * 100);
+
+    const questionsHtml = questions
+      .map((q, idx) => {
+        const picked = Number(draft[q.key] || 0);
+        const circlesHtml = Array.from({ length: 10 }, (_, i) => {
+          const num = i + 1;
+          return `
+            <button
+              type="button"
+              class="scale-circle-btn ${picked === num ? "selected" : ""}"
+              data-q-key="${esc(q.key)}"
+              data-q-val="${num}"
+              aria-label="Оценка ${num} из 10"
+            >${num}</button>`;
+        }).join("");
+
+        return `
+          <div class="card checkin-question-card" id="checkin-card-${esc(q.key)}">
+            <div class="checkin-q-head">
+              <span class="checkin-q-num">${idx + 1}</span>
+              <p class="checkin-q-text">${esc(q.text)}</p>
+            </div>
+            <div class="scale-circles-grid">${circlesHtml}</div>
+            <div class="scale-anchors">
+              <span>1 — совсем нет</span>
+              <span>10 — полностью</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    return `
+      ${statusBarHtml}
+      <div class="card checkin-progress-card">
+        <div class="xp-label-row" style="margin-bottom: 7px;">
+          <span>Неделя ${esc(cw.week_label)}</span>
+          <span class="xp-numbers" id="checkin-progress-text">Отвечено: ${answeredCount} из ${questions.length}</span>
+        </div>
+        <div class="xp-track">
+          <div class="xp-fill" id="checkin-progress-bar" style="width: ${progressPct}%;"></div>
+        </div>
+        <p class="pet-hint-note" style="margin-top: 9px;">
+          Ответы партнёра откроются только после того, как оба пройдёте опрос.
+        </p>
+      </div>
+
+      ${questionsHtml}
+
+      <div class="card" style="padding: 15px;">
+        <label class="field-label" for="checkin-note-input">Заметка недели для партнёра (необязательно)</label>
+        <textarea
+          id="checkin-note-input"
+          class="field-textarea"
+          maxlength="400"
+          placeholder="Что особенно порадовало или за что хочется сказать спасибо..."
+        >${esc(state.checkinDraftNote || "")}</textarea>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-block" id="btn-submit-checkin">
+        ${ICONS.check}
+        <span>Отправить ответы (${answeredCount}/${questions.length})</span>
+      </button>
+      ${
+        state.checkinEditing
+          ? `<button type="button" class="btn btn-outline btn-block" style="margin-top: 8px;" id="btn-cancel-edit-checkin">Отмена</button>`
+          : ""
+      }
+    `;
+  }
+
+  function bindCheckinSurveyEvents(data) {
+    const cw = data.current_week;
+    const questions = data.questions || [];
+
+    const goCharts = document.getElementById("btn-go-checkin-charts");
+    if (goCharts) {
+      goCharts.addEventListener("click", () => {
+        haptic("select");
+        state.chartMode = "week";
+        state.chartWeekStart = cw.week_start;
+        state.chartInspectIdx = 0;
+        state.checkinSubTab = "charts";
+        renderCheckinsView();
+      });
+    }
+
+    const editBtn = document.getElementById("btn-edit-my-checkin");
+    if (editBtn) {
+      editBtn.addEventListener("click", () => {
+        haptic("select");
+        state.checkinDraft = { ...(cw.my_answers || {}) };
+        state.checkinDraftNote = cw.my_note || "";
+        state.checkinEditing = true;
+        renderCheckinsView();
+      });
+    }
+
+    const cancelEditBtn = document.getElementById("btn-cancel-edit-checkin");
+    if (cancelEditBtn) {
+      cancelEditBtn.addEventListener("click", () => {
+        state.checkinEditing = false;
+        renderCheckinsView();
+      });
+    }
+
+    const noteInput = document.getElementById("checkin-note-input");
+    if (noteInput) {
+      noteInput.addEventListener("input", () => {
+        state.checkinDraftNote = noteInput.value;
+      });
+    }
+
+    els.main.querySelectorAll("[data-q-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-q-key");
+        const val = Number(btn.getAttribute("data-q-val"));
+        haptic("select");
+        state.checkinDraft[key] = val;
+
+        // Lightweight DOM update (no jarring full page jump while tapping circles!)
+        const card = document.getElementById(`checkin-card-${key}`);
+        if (card) {
+          card.querySelectorAll("[data-q-key]").forEach((b) => {
+            b.classList.toggle("selected", Number(b.getAttribute("data-q-val")) === val);
+          });
+        }
+        const answered = questions.filter((q) => Number(state.checkinDraft[q.key]) >= 1).length;
+        const pct = Math.round((answered / Math.max(1, questions.length)) * 100);
+        const progText = document.getElementById("checkin-progress-text");
+        const progBar = document.getElementById("checkin-progress-bar");
+        const submitBtn = document.getElementById("btn-submit-checkin");
+        if (progText) progText.textContent = `Отвечено: ${answered} из ${questions.length}`;
+        if (progBar) progBar.style.width = `${pct}%`;
+        if (submitBtn) {
+          const span = submitBtn.querySelector("span");
+          if (span) span.textContent = `Отправить ответы (${answered}/${questions.length})`;
+        }
+      });
+    });
+
+    const submitBtn = document.getElementById("btn-submit-checkin");
+    if (submitBtn) {
+      submitBtn.addEventListener("click", async () => {
+        const missing = questions.find((q) => !state.checkinDraft[q.key]);
+        if (missing) {
+          haptic("notify", "error");
+          showToast("Ответьте на все 10 вопросов перед отправкой");
+          const card = document.getElementById(`checkin-card-${missing.key}`);
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        submitBtn.disabled = true;
+        try {
+          const res = await API.submitCheckin({
+            answers: state.checkinDraft,
+            note: (state.checkinDraftNote || "").trim() || null,
+          });
+          state.checkinsData = res;
+          state.checkinEditing = false;
+          state.checkinDraft = {};
+          state.checkinDraftNote = "";
+          if (res.current_week) {
+            state.checkinBrief = {
+              week_label: res.current_week.week_label,
+              my_completed: res.current_week.my_completed,
+              partner_completed: res.current_week.partner_completed,
+              both_completed: res.current_week.both_completed,
+            };
+          }
+          haptic("notify", "success");
+          if (res.current_week && res.current_week.both_completed) {
+            state.chartWeekStart = res.current_week.week_start;
+            showToast("Оба партнёра прошли опрос! Ответы и графики открыты", true);
+          } else {
+            showToast("Ответы сохранены! Откроются, когда партнёр тоже пройдёт опрос", true);
+          }
+          renderCheckinsView();
+        } catch (err) {
+          showToast(err.message);
+          submitBtn.disabled = false;
+        }
+      });
+    }
+  }
+
+  function buildDualLineChartSVG(points, selectedIdx) {
+    // Responsive dual-line SVG chart (scale strictly 1..10, theme-adaptive via CSS variables)
+    const W = 340;
+    const H = 206;
+    const padL = 28;
+    const padR = 14;
+    const padT = 16;
+    const padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = points.length;
+
+    const xOf = (idx) => {
+      if (n <= 1) return padL + plotW / 2;
+      return padL + (idx / (n - 1)) * plotW;
+    };
+    const yOf = (val) => {
+      const clamped = Math.max(1, Math.min(10, Number(val)));
+      return padT + ((10 - clamped) / 9) * plotH;
+    };
+
+    const yTicks = [10, 8, 6, 4, 2, 1];
+    const gridHtml = yTicks
+      .map((tick) => {
+        const y = yOf(tick).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"
+                stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="${tick === 1 ? "none" : "3 4"}" opacity="0.55" />
+          <text x="${padL - 7}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end"
+                font-size="9.5" font-weight="800" fill="var(--text-muted)">${tick}</text>`;
+      })
+      .join("");
+
+    const meCoords = points.map((pt, i) => ({ x: xOf(i), y: yOf(pt.me) }));
+    const pCoords = points.map((pt, i) => ({ x: xOf(i), y: yOf(pt.partner) }));
+
+    // Soft shaded difference ribbon between partner lines when >= 2 points
+    let ribbonHtml = "";
+    if (n >= 2) {
+      const forward = meCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+      const backward = [...pCoords]
+        .reverse()
+        .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+        .join(" ");
+      ribbonHtml = `<polygon points="${forward} ${backward}" fill="var(--accent-soft)" opacity="0.58" />`;
+    }
+
+    const mePath =
+      n >= 2
+        ? `<polyline fill="none" stroke="var(--chart-me)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
+            points="${meCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ")}" />`
+        : "";
+
+    const pPath =
+      n >= 2
+        ? `<polyline fill="none" stroke="var(--chart-partner)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
+            points="${pCoords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ")}" />`
+        : "";
+
+    const selIdx = Math.max(0, Math.min(n - 1, selectedIdx));
+    const selX = xOf(selIdx).toFixed(1);
+    const guideHtml = `<line x1="${selX}" y1="${padT}" x2="${selX}" y2="${H - padB}" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.6" />`;
+
+    const dotsAndLabelsHtml = points
+      .map((pt, i) => {
+        const cx = xOf(i).toFixed(1);
+        const myY = meCoords[i].y.toFixed(1);
+        const pY = pCoords[i].y.toFixed(1);
+        const isSel = i === selIdx;
+        const r = isSel ? 5.8 : 4.2;
+        const colW = n <= 1 ? plotW : plotW / n;
+        const hitX = (xOf(i) - colW / 2).toFixed(1);
+
+        // Keep X labels readable when many weeks exist
+        const showLabel = n <= 10 || i === 0 || i === n - 1 || i % Math.ceil(n / 6) === 0;
+
+        return `
+          <g class="chart-hit-col" data-chart-point="${i}">
+            <rect x="${hitX}" y="${padT - 6}" width="${colW.toFixed(1)}" height="${plotH + 28}" fill="transparent" />
+            <circle cx="${cx}" cy="${pY}" r="${r}" fill="var(--chart-partner)" stroke="#ffffff" stroke-width="2" />
+            <circle cx="${cx}" cy="${myY}" r="${r}" fill="var(--chart-me)" stroke="#ffffff" stroke-width="2" />
+            ${
+              showLabel
+                ? `<text x="${cx}" y="${H - 7}" text-anchor="middle" font-size="9.5"
+                    font-weight="${isSel ? "900" : "700"}"
+                    fill="${isSel ? "var(--accent-strong)" : "var(--text-muted)"}">${esc(pt.xLabel)}</text>`
+                : ""
+            }
+          </g>`;
+      })
+      .join("");
+
+    return `
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="График ответов партнёров">
+        ${gridHtml}
+        ${ribbonHtml}
+        ${guideHtml}
+        ${pPath}
+        ${mePath}
+        ${dotsAndLabelsHtml}
+      </svg>`;
+  }
+
+  function renderCheckinChartsHtml(data) {
+    const questions = data.questions || [];
+    const history = data.history || [];
+    const unlockedWeeks = history.filter((w) => w.both_completed);
+    const allTime = data.all_time_series || [];
+    const partnerName = data.partner_name || "Партнёр";
+    const mode = state.chartMode === "all" ? "all" : "week";
+
+    let chartCardHtml = "";
+    if (unlockedWeeks.length === 0) {
+      chartCardHtml = `
+        <div class="card empty-state">
+          <div class="empty-state-icon">${ICONS.chartLine}</div>
+          <h3 class="empty-state-title">Графики откроются после первого общего опроса</h3>
+          <p class="empty-state-desc">
+            Когда оба партнёра ответят на 10 вопросов этой недели, здесь появятся две линии сравнения по шкале от 1 до 10.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-go-survey">
+            Перейти к опросу
+          </button>
+        </div>`;
+    } else {
+      const selectedWeek =
+        unlockedWeeks.find((w) => w.week_start === state.chartWeekStart) || unlockedWeeks[0];
+
+      let points = [];
+      let badgeLabel = "";
+      let inspectorHtml = "";
+
+      if (mode === "week") {
+        badgeLabel = `Неделя ${selectedWeek.week_label}`;
+        points = questions.map((q, idx) => ({
+          xLabel: String(idx + 1),
+          title: `Вопрос ${idx + 1} · ${q.short}`,
+          subtitle: q.text,
+          me: selectedWeek.my_answers[q.key],
+          partner: selectedWeek.partner_answers[q.key],
+        }));
+        const idx = Math.max(0, Math.min(points.length - 1, state.chartInspectIdx));
+        const cur = points[idx];
+        const diff = Math.abs(cur.me - cur.partner);
+        inspectorHtml = `
+          <div class="chart-inspector">
+            <div class="chart-inspector-title">${esc(cur.title)}</div>
+            <p class="chart-inspector-sub">${esc(cur.subtitle)}</p>
+            <div class="chart-inspector-scores">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <span class="chart-score-pill me">${esc(data.me_name)}: ${cur.me}/10</span>
+                <span class="chart-score-pill partner">${esc(partnerName)}: ${cur.partner}/10</span>
+              </div>
+              <span class="compare-diff-pill ${diff === 0 ? "match" : diff >= 3 ? "gap" : ""}">
+                ${diff === 0 ? "Совпали" : `Разница: ${diff}`}
+              </span>
+            </div>
+          </div>`;
+      } else {
+        badgeLabel = `Всего недель: ${allTime.length}`;
+        points = allTime.map((w) => ({
+          xLabel: w.week_short,
+          week_start: w.week_start,
+          title: `Неделя ${w.week_label}`,
+          subtitle: "Средняя оценка по всем 10 вопросам",
+          me: Number(w.my_avg),
+          partner: Number(w.partner_avg),
+          avg_diff: w.avg_diff,
+        }));
+        const idx = Math.max(0, Math.min(points.length - 1, state.chartInspectIdx));
+        const cur = points[idx];
+        inspectorHtml = `
+          <div class="chart-inspector">
+            <div class="chart-inspector-title">${esc(cur.title)}</div>
+            <p class="chart-inspector-sub">${esc(cur.subtitle)}</p>
+            <div class="chart-inspector-scores">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <span class="chart-score-pill me">${esc(data.me_name)}: ${cur.me.toFixed(1)}</span>
+                <span class="chart-score-pill partner">${esc(partnerName)}: ${cur.partner.toFixed(1)}</span>
+              </div>
+              <button type="button" class="btn btn-soft btn-sm" style="height: 28px; padding: 0 10px; font-size: 11.5px;" data-inspect-week="${esc(cur.week_start)}">
+                По вопросам
+              </button>
+            </div>
+          </div>`;
+      }
+
+      const svgHtml = buildDualLineChartSVG(points, state.chartInspectIdx);
+
+      chartCardHtml = `
+        <div class="card chart-card">
+          <div class="chart-mode-bar">
+            <button type="button" class="chart-mode-btn ${mode === "week" ? "active" : ""}" data-chart-mode="week">
+              По вопросам недели
+            </button>
+            <button type="button" class="chart-mode-btn ${mode === "all" ? "active" : ""}" data-chart-mode="all">
+              За всё время
+            </button>
+          </div>
+
+          <div class="chart-legend-row">
+            <div class="chart-legend-items">
+              <span class="chart-legend-item"><span class="chart-line-swatch me"></span><span>${esc(data.me_name)}</span></span>
+              <span class="chart-legend-item"><span class="chart-line-swatch partner"></span><span>${esc(partnerName)}</span></span>
+            </div>
+            <span class="chart-week-badge">${esc(badgeLabel)}</span>
+          </div>
+
+          <div class="chart-svg-wrap">${svgHtml}</div>
+
+          ${
+            mode === "all" && allTime.length === 1
+              ? `<p class="pet-hint-note" style="margin-top: 8px;">Пройдите опрос на следующей неделе, чтобы увидеть динамику линий во времени.</p>`
+              : `<p class="pet-hint-note" style="margin-top: 8px;">Нажмите на любую точку на графике, чтобы увидеть детали.</p>`
+          }
+
+          ${inspectorHtml}
+        </div>`;
+    }
+
+    const historyListHtml = `
+      <div class="category-label" style="margin: 14px 4px 8px;">Все еженедельные опросы (${history.length})</div>
+      ${history
+        .map((w) => {
+          const isSel = w.both_completed && state.chartWeekStart === w.week_start && state.chartMode === "week";
+          return `
+            <button
+              type="button"
+              class="history-week-card ${isSel ? "selected" : ""}"
+              data-pick-history-week="${esc(w.week_start)}"
+              data-unlocked="${w.both_completed ? "1" : "0"}"
+            >
+              <div>
+                <div class="history-week-title">${esc(w.week_label)}${w.is_current_week ? " · текущая" : ""}</div>
+                <div class="history-week-sub">
+                  ${
+                    w.both_completed
+                      ? `Средняя разница: ${w.avg_diff !== null ? w.avg_diff.toFixed(1) : "0.0"}`
+                      : w.my_completed
+                        ? `Ждём ответы ${esc(partnerName)}`
+                        : w.partner_completed
+                          ? `${esc(partnerName)} уже ответил(а) — твоя очередь`
+                          : "Опрос ещё не пройден"
+                  }
+                </div>
+              </div>
+              <div class="history-scores-pair">
+                ${
+                  w.both_completed
+                    ? `
+                      <span class="chart-score-pill me">${w.my_avg.toFixed(1)}</span>
+                      <span class="chart-score-pill partner">${w.partner_avg.toFixed(1)}</span>`
+                    : `<span class="compare-diff-pill">${w.my_completed ? "Скрыто" : "Открыть"}</span>`
+                }
+              </div>
+            </button>`;
+        })
+        .join("")}`;
+
+    return `${chartCardHtml}${historyListHtml}`;
+  }
+
+  function bindCheckinChartsEvents(data) {
+    const emptyGo = document.getElementById("btn-empty-go-survey");
+    if (emptyGo) {
+      emptyGo.addEventListener("click", () => {
+        state.checkinSubTab = "survey";
+        renderCheckinsView();
+      });
+    }
+
+    els.main.querySelectorAll("[data-chart-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.chartMode = btn.getAttribute("data-chart-mode");
+        state.chartInspectIdx = 0;
+        renderCheckinsView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-chart-point]").forEach((el) => {
+      el.addEventListener("click", () => {
+        haptic("select");
+        state.chartInspectIdx = Number(el.getAttribute("data-chart-point"));
+        renderCheckinsView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-inspect-week]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.chartWeekStart = btn.getAttribute("data-inspect-week");
+        state.chartMode = "week";
+        state.chartInspectIdx = 0;
+        renderCheckinsView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-pick-history-week]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ws = btn.getAttribute("data-pick-history-week");
+        const unlocked = btn.getAttribute("data-unlocked") === "1";
+        haptic("select");
+        if (unlocked) {
+          state.chartWeekStart = ws;
+          state.chartMode = "week";
+          state.chartInspectIdx = 0;
+          renderCheckinsView();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else if (data.current_week && ws === data.current_week.week_start) {
+          state.checkinSubTab = "survey";
+          renderCheckinsView();
+        } else {
+          showToast("Эта неделя осталась незавершённой обоими партнёрами");
+        }
+      });
+    });
   }
 
   // =========================================================================
