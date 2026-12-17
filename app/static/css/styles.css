@@ -1413,6 +1413,24 @@ img {
   margin-bottom: 12px;
 }
 
+.segmented-control-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.segmented-control-3 .seg-btn {
+  font-size: 12.5px;
+  gap: 5px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.segmented-control-3 .seg-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
 .seg-btn {
   height: 40px;
   border-radius: 14px;
@@ -1763,6 +1781,68 @@ img {
   font-size: 15px;
   font-weight: 900;
   color: var(--accent-strong);
+}
+
+.wish-note-preview {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wish-meta-row {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wish-author-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.wish-author-chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wish-link-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wish-link-dot svg {
+  width: 13px;
+  height: 13px;
+}
+
+.detail-author-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
 }
 
 /* ==========================================================================

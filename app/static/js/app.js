@@ -42,7 +42,10 @@
     activeTab: "us",
     homeSubTab: "shopping", // shopping | todos
     shoppingFilter: "groceries", // groceries | other
-    wishOwnerTab: "mine", // mine | partner
+    wishCategory: "gifts", // gifts | watch | dreams
+    wishOwnerTab: "mine", // mine | partner (gifts)
+    wishWatchFilter: "active", // active | done (watch)
+    wishDreamFilter: "all", // all | mine | partner (dreams)
     onboardingSpecies: "hedgehog",
 
     homeData: null,
@@ -1635,88 +1638,145 @@
   }
 
   // =========================================================================
-  // 4. Wishlist Tab
+  // 4. Wishlist Tab (Подарки | Посмотреть | Мечты)
   // =========================================================================
+  function getWishCategoryMeta(cat) {
+    if (cat === "watch") {
+      return {
+        id: "watch",
+        label: "Посмотреть",
+        subtitle: "Фильмы и сериалы для уютных вечеров",
+        placeholder: "/static/assets/pets/watch_placeholder.png",
+        icon: ICONS.eye,
+        priorityBadge: "Очень хочу",
+        doneBadge: "Просмотрено",
+        doneAction: "Отметить просмотренным",
+        undoneAction: "Вернуть к просмотру",
+        linkLabel: "Открыть ссылку",
+        formCreateTitle: "Добавить к просмотру",
+        formEditTitle: "Редактировать фильм / сериал",
+        titleLabel: "Название фильма или сериала",
+        titlePlaceholder: "Например, Интерстеллар",
+        linkFieldLabel: "Ссылка (Кинопоиск, трейлер, сайт)",
+        photoFieldLabel: "Постер или фото (необязательно)",
+        noteFieldLabel: "Описание, жанр или заметка",
+        notePlaceholder: "Сезон, актёры, почему хотим посмотреть...",
+        priorityToggleLabel: "Посмотреть в первую очередь",
+        submitCreateLabel: "Добавить к просмотру",
+      };
+    }
+    if (cat === "dreams") {
+      return {
+        id: "dreams",
+        label: "Мечты",
+        subtitle: "Большие и маленькие мечты вашей пары",
+        placeholder: "/static/assets/pets/dream_placeholder.png",
+        icon: ICONS.sparkles,
+        priorityBadge: "Главная мечта",
+        doneBadge: "Сбылось",
+        doneAction: "Отметить, что сбылось",
+        undoneAction: "Вернуть в мечты",
+        linkLabel: "Открыть ссылку",
+        formCreateTitle: "Новая мечта",
+        formEditTitle: "Редактировать мечту",
+        titleLabel: "О чём вы мечтаете",
+        titlePlaceholder: "Например, Встретить рассвет у океана",
+        linkFieldLabel: "Ссылка (необязательно)",
+        photoFieldLabel: "Фото для вдохновения (необязательно)",
+        noteFieldLabel: "Подробности и описание",
+        notePlaceholder: "Опишите детали, место, атмосферу вашей мечты...",
+        priorityToggleLabel: "Отметить как «Главная мечта»",
+        submitCreateLabel: "Сохранить мечту",
+      };
+    }
+    return {
+      id: "gifts",
+      label: "Подарки",
+      subtitle: "Подарки и сюрпризы друг для друга",
+      placeholder: "/static/assets/pets/gift_placeholder.png",
+      icon: ICONS.gift,
+      priorityBadge: "Очень хочу",
+      doneBadge: "Подарено",
+      doneAction: "Отметить как подаренное",
+      undoneAction: "Вернуть в список желаний",
+      linkLabel: "Открыть ссылку на товар",
+      formCreateTitle: "Новый подарок",
+      formEditTitle: "Редактировать подарок",
+      titleLabel: "Название подарка",
+      titlePlaceholder: "Например, Кожаный кошелёк",
+      linkFieldLabel: "Ссылка на товар",
+      photoFieldLabel: "Фото подарка",
+      noteFieldLabel: "Комментарий (цвет, размер)",
+      notePlaceholder: "Любые детали для партнёра...",
+      priorityToggleLabel: "Пометить «Очень хочу»",
+      submitCreateLabel: "Добавить в подарки",
+    };
+  }
+
+  function renderWishlistCard(w) {
+    const meta = getWishCategoryMeta(w.category);
+    const done = Boolean(w.is_completed || w.is_gifted);
+    const showAuthor = w.category !== "gifts" && w.author;
+
+    return `
+      <button type="button" class="wish-card ${done ? "gifted" : ""}" data-open-wish="${w.id}">
+        <div class="wish-media">
+          ${
+            w.image_url
+              ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy"
+                      onerror="this.className='wish-placeholder';this.src='${meta.placeholder}';" />`
+              : `<img class="wish-placeholder" src="${meta.placeholder}" alt="${esc(w.title)}" />`
+          }
+          <div class="wish-badge-stack">
+            ${
+              w.priority === "high" && !done
+                ? `<span class="wish-pill high">${ICONS.heartFilled}<span>${esc(meta.priorityBadge)}</span></span>`
+                : ""
+            }
+            ${
+              w.category === "gifts" && w.is_reserved && !done
+                ? `<span class="wish-pill reserved">${ICONS.check}<span>Готовлю подарок</span></span>`
+                : ""
+            }
+            ${done ? `<span class="wish-pill gifted">${esc(meta.doneBadge)}</span>` : ""}
+          </div>
+        </div>
+        <div class="wish-body">
+          <div class="wish-title">${esc(w.title)}</div>
+          ${w.category === "gifts" && w.price_display ? `<div class="wish-price">${esc(w.price_display)}</div>` : ""}
+          ${w.category !== "gifts" && w.note ? `<div class="wish-note-preview">${esc(w.note)}</div>` : ""}
+          ${
+            showAuthor || (w.category !== "gifts" && w.link)
+              ? `
+                <div class="wish-meta-row">
+                  ${
+                    showAuthor
+                      ? `<span class="wish-author-chip">
+                          ${renderAvatar(w.author, "mini-dot-avatar" + (w.is_mine ? "" : " partner-tint"))}
+                          <span>${esc(w.author.display_name)}</span>
+                        </span>`
+                      : "<span></span>"
+                  }
+                  ${w.link ? `<span class="wish-link-dot" aria-hidden="true">${ICONS.link}</span>` : ""}
+                </div>`
+              : ""
+          }
+        </div>
+      </button>`;
+  }
+
   function renderWishlistView() {
     const couple = state.couple;
     const data = state.wishlistData;
     const partnerName = couple && couple.partner ? couple.partner.display_name : "партнёр";
-    const items = data ? (state.wishOwnerTab === "mine" ? data.mine : data.partner) : null;
+    const cat = state.wishCategory || "gifts";
+    const meta = getWishCategoryMeta(cat);
 
-    let gridHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем вишлист...</p></div>`;
+    let subControlsHtml = "";
+    let items = null;
 
-    if (items) {
-      if (items.length === 0) {
-        gridHtml = `
-          <div class="card empty-state">
-            <div class="empty-state-icon">${ICONS.gift}</div>
-            <h3 class="empty-state-title">
-              ${state.wishOwnerTab === "mine" ? "Ваш вишлист пока пуст" : `У ${esc(partnerName)} пока нет желаний`}
-            </h3>
-            <p class="empty-state-desc">
-              ${
-                state.wishOwnerTab === "mine"
-                  ? "Добавляйте подарки с ценой, фото и ссылкой, чтобы партнёр знал, о чём вы мечтаете."
-                  : "Когда ваша половинка добавит желания, вы сможете тайно забронировать подарок."
-              }
-            </p>
-            ${
-              state.wishOwnerTab === "mine"
-                ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-add-wish">Добавить желание</button>`
-                : ""
-            }
-          </div>`;
-      } else {
-        gridHtml = `
-          <div class="wishlist-grid">
-            ${items
-              .map(
-                (w) => `
-                <button type="button" class="wish-card ${w.is_gifted ? "gifted" : ""}" data-open-wish="${w.id}">
-                  <div class="wish-media">
-                    ${
-                      w.image_url
-                        ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy"
-                                onerror="this.className='wish-placeholder';this.src='/static/assets/pets/gift_placeholder.png';" />`
-                        : `<img class="wish-placeholder" src="/static/assets/pets/gift_placeholder.png" alt="${esc(w.title)}" />`
-                    }
-                    <div class="wish-badge-stack">
-                      ${
-                        w.priority === "high" && !w.is_gifted
-                          ? `<span class="wish-pill high">${ICONS.heartFilled}<span>Очень хочу</span></span>`
-                          : ""
-                      }
-                      ${
-                        w.is_reserved && !w.is_gifted
-                          ? `<span class="wish-pill reserved">${ICONS.check}<span>Готовлю подарок</span></span>`
-                          : ""
-                      }
-                      ${w.is_gifted ? `<span class="wish-pill gifted">Подарено</span>` : ""}
-                    </div>
-                  </div>
-                  <div class="wish-body">
-                    <div class="wish-title">${esc(w.title)}</div>
-                    ${w.price_display ? `<div class="wish-price">${esc(w.price_display)}</div>` : ""}
-                  </div>
-                </button>`
-              )
-              .join("")}
-          </div>`;
-      }
-    }
-
-    els.main.innerHTML = `
-      <section class="page-enter">
-        <div class="section-heading">
-          <div>
-            <h1 class="page-title">Наш вишлист</h1>
-            <p class="page-subtitle">Подарки и мечты друг для друга</p>
-          </div>
-          <button type="button" class="fab-add-btn" id="btn-add-wish" aria-label="Добавить желание">
-            ${ICONS.plus}
-          </button>
-        </div>
-
+    if (cat === "gifts") {
+      subControlsHtml = `
         <div class="filter-pills-row">
           <button type="button" class="filter-pill ${state.wishOwnerTab === "mine" ? "active" : ""}" data-wish-owner="mine">
             Хочу я
@@ -1725,12 +1785,131 @@
             Хочет ${esc(partnerName)}
           </button>
         </div>
-
         <div class="privacy-note-bar">
           ${ICONS.lock}
           <span>Подготовка подарка и бронь видны только дарителю</span>
+        </div>`;
+      items = data ? (state.wishOwnerTab === "mine" ? data.mine : data.partner) : null;
+    } else if (cat === "watch") {
+      const allWatch = data ? data.watch || [] : [];
+      const activeCount = allWatch.filter((x) => !x.is_completed).length;
+      const doneCount = allWatch.filter((x) => x.is_completed).length;
+      subControlsHtml = `
+        <div class="filter-pills-row">
+          <button type="button" class="filter-pill ${state.wishWatchFilter === "active" ? "active" : ""}" data-watch-filter="active">
+            К просмотру${data ? ` · ${activeCount}` : ""}
+          </button>
+          <button type="button" class="filter-pill ${state.wishWatchFilter === "done" ? "active" : ""}" data-watch-filter="done">
+            Просмотрено${data ? ` · ${doneCount}` : ""}
+          </button>
+        </div>`;
+      items = data
+        ? allWatch.filter((x) => (state.wishWatchFilter === "done" ? x.is_completed : !x.is_completed))
+        : null;
+    } else {
+      const allDreams = data ? data.dreams || [] : [];
+      subControlsHtml = `
+        <div class="filter-pills-row">
+          <button type="button" class="filter-pill ${state.wishDreamFilter === "all" ? "active" : ""}" data-dream-filter="all">
+            Все мечты
+          </button>
+          <button type="button" class="filter-pill ${state.wishDreamFilter === "mine" ? "active" : ""}" data-dream-filter="mine">
+            Мои
+          </button>
+          <button type="button" class="filter-pill ${state.wishDreamFilter === "partner" ? "active" : ""}" data-dream-filter="partner">
+            ${esc(partnerName)}
+          </button>
+        </div>`;
+      items = data
+        ? allDreams.filter((x) => {
+            if (state.wishDreamFilter === "mine") return x.is_mine;
+            if (state.wishDreamFilter === "partner") return !x.is_mine;
+            return true;
+          })
+        : null;
+    }
+
+    let gridHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем вишлист...</p></div>`;
+
+    if (items) {
+      if (items.length === 0) {
+        let emptyTitle = "";
+        let emptyDesc = "";
+        let showEmptyAddBtn = true;
+        let emptyBtnLabel = "Добавить";
+
+        if (cat === "gifts") {
+          emptyTitle =
+            state.wishOwnerTab === "mine" ? "Ваш список подарков пуст" : `У ${esc(partnerName)} пока нет подарков`;
+          emptyDesc =
+            state.wishOwnerTab === "mine"
+              ? "Добавляйте подарки с ценой, фото и ссылкой, чтобы партнёр знал, о чём вы мечтаете."
+              : "Когда ваша половинка добавит подарки, вы сможете тайно забронировать сюрприз.";
+          showEmptyAddBtn = state.wishOwnerTab === "mine";
+          emptyBtnLabel = "Добавить подарок";
+        } else if (cat === "watch") {
+          emptyTitle = state.wishWatchFilter === "done" ? "Пока нет просмотренного" : "Список к просмотру пуст";
+          emptyDesc =
+            state.wishWatchFilter === "done"
+              ? "Отмечайте фильмы и сериалы, которые уже посмотрели вместе."
+              : "Сохраняйте фильмы и сериалы со ссылками, постерами и заметками для совместных вечеров.";
+          showEmptyAddBtn = state.wishWatchFilter === "active";
+          emptyBtnLabel = "Добавить фильм или сериал";
+        } else {
+          emptyTitle =
+            state.wishDreamFilter === "partner"
+              ? `У ${esc(partnerName)} пока нет сохранённых мечт`
+              : "Здесь будут ваши мечты";
+          emptyDesc =
+            "Делитесь общими и личными мечтами, прикрепляйте фото для вдохновения, ссылки и подробное описание.";
+          showEmptyAddBtn = state.wishDreamFilter !== "partner";
+          emptyBtnLabel = "Добавить мечту";
+        }
+
+        gridHtml = `
+          <div class="card empty-state">
+            <div class="empty-state-icon">${meta.icon}</div>
+            <h3 class="empty-state-title">${emptyTitle}</h3>
+            <p class="empty-state-desc">${emptyDesc}</p>
+            ${
+              showEmptyAddBtn
+                ? `<button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-add-wish">${esc(emptyBtnLabel)}</button>`
+                : ""
+            }
+          </div>`;
+      } else {
+        gridHtml = `<div class="wishlist-grid">${items.map((w) => renderWishlistCard(w)).join("")}</div>`;
+      }
+    }
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Наш вишлист</h1>
+            <p class="page-subtitle">${esc(meta.subtitle)}</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-add-wish" aria-label="Добавить">
+            ${ICONS.plus}
+          </button>
         </div>
 
+        <div class="segmented-control segmented-control-3">
+          <button type="button" class="seg-btn ${cat === "gifts" ? "active" : ""}" data-wish-cat="gifts">
+            ${ICONS.gift}
+            <span>Подарки</span>
+          </button>
+          <button type="button" class="seg-btn ${cat === "watch" ? "active" : ""}" data-wish-cat="watch">
+            ${ICONS.eye}
+            <span>Посмотреть</span>
+          </button>
+          <button type="button" class="seg-btn ${cat === "dreams" ? "active" : ""}" data-wish-cat="dreams">
+            ${ICONS.sparkles}
+            <span>Мечты</span>
+          </button>
+        </div>
+
+        ${subControlsHtml}
         ${gridHtml}
       </section>
     `;
@@ -1738,6 +1917,14 @@
     document.getElementById("btn-add-wish").addEventListener("click", () => openWishFormSheet(null));
     const emptyAdd = document.getElementById("btn-empty-add-wish");
     if (emptyAdd) emptyAdd.addEventListener("click", () => openWishFormSheet(null));
+
+    els.main.querySelectorAll("[data-wish-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.wishCategory = btn.getAttribute("data-wish-cat");
+        renderWishlistView();
+      });
+    });
 
     els.main.querySelectorAll("[data-wish-owner]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1747,10 +1934,31 @@
       });
     });
 
+    els.main.querySelectorAll("[data-watch-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.wishWatchFilter = btn.getAttribute("data-watch-filter");
+        renderWishlistView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-dream-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.wishDreamFilter = btn.getAttribute("data-dream-filter");
+        renderWishlistView();
+      });
+    });
+
     els.main.querySelectorAll("[data-open-wish]").forEach((card) => {
       card.addEventListener("click", () => {
         const id = Number(card.getAttribute("data-open-wish"));
-        const all = [...(data.mine || []), ...(data.partner || [])];
+        const all = [
+          ...(data.mine || []),
+          ...(data.partner || []),
+          ...(data.watch || []),
+          ...(data.dreams || []),
+        ];
         const found = all.find((x) => x.id === id);
         if (found) openWishDetailSheet(found);
       });
@@ -1758,6 +1966,10 @@
   }
 
   function openWishDetailSheet(wish) {
+    const meta = getWishCategoryMeta(wish.category);
+    const done = Boolean(wish.is_completed || wish.is_gifted);
+    const canEdit = wish.is_mine || wish.category === "watch";
+
     openSheet(
       `
         <div class="sheet-header">
@@ -1768,42 +1980,79 @@
         <div class="detail-cover">
           ${
             wish.image_url
-              ? `<img class="photo" src="${esc(wish.image_url)}" alt="${esc(wish.title)}" />`
-              : `<img class="placeholder" src="/static/assets/pets/gift_placeholder.png" alt="${esc(wish.title)}" />`
+              ? `<img class="photo" src="${esc(wish.image_url)}" alt="${esc(wish.title)}"
+                      onerror="this.className='placeholder';this.src='${meta.placeholder}';" />`
+              : `<img class="placeholder" src="${meta.placeholder}" alt="${esc(wish.title)}" />`
           }
         </div>
 
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-          ${wish.price_display ? `<span class="wish-price" style="font-size: 20px;">${esc(wish.price_display)}</span>` : "<span></span>"}
-          ${wish.priority === "high" ? `<span class="wish-pill high">${ICONS.heartFilled}<span>Очень хочу</span></span>` : ""}
+        ${
+          wish.category !== "gifts" && wish.author
+            ? `
+              <div class="detail-author-bar">
+                ${renderAvatar(wish.author, "mini-dot-avatar" + (wish.is_mine ? "" : " partner-tint"))}
+                <span>Добавил(а): ${esc(wish.author.display_name)}</span>
+              </div>`
+            : ""
+        }
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
+          ${
+            wish.category === "gifts" && wish.price_display
+              ? `<span class="wish-price" style="font-size: 20px;">${esc(wish.price_display)}</span>`
+              : "<span></span>"
+          }
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            ${
+              wish.priority === "high"
+                ? `<span class="wish-pill high">${ICONS.heartFilled}<span>${esc(meta.priorityBadge)}</span></span>`
+                : ""
+            }
+            ${done ? `<span class="wish-pill gifted">${esc(meta.doneBadge)}</span>` : ""}
+          </div>
         </div>
 
-        ${wish.note ? `<p style="margin: 0 0 14px; font-size: 14px; color: var(--text-secondary);">${esc(wish.note)}</p>` : ""}
+        ${
+          wish.note
+            ? `<p style="margin: 0 0 16px; font-size: 14.5px; color: var(--text-secondary); white-space: pre-line; line-height: 1.5;">${esc(wish.note)}</p>`
+            : ""
+        }
 
         <div class="btn-stack">
           ${
             wish.link
               ? `<button type="button" class="btn btn-soft btn-block" id="btn-wish-open-link">
                   ${ICONS.link}
-                  <span>Открыть ссылку на товар</span>
+                  <span>${esc(meta.linkLabel)}</span>
                 </button>`
               : ""
           }
           ${
-            wish.is_mine
+            wish.category === "gifts" && !wish.is_mine
+              ? `
+                <button type="button" class="btn ${wish.reserved_by_me ? "btn-sage" : "btn-primary"} btn-block" id="btn-wish-reserve">
+                  ${wish.reserved_by_me ? ICONS.check : ICONS.gift}
+                  <span>${wish.reserved_by_me ? "Снять секретную бронь" : "Тайно забронировать подарок"}</span>
+                </button>`
+              : ""
+          }
+          ${
+            wish.category !== "gifts" || !wish.is_mine
+              ? `
+                <button type="button" class="btn ${done ? "btn-outline" : "btn-sage"} btn-block" id="btn-wish-gifted">
+                  ${ICONS.check}
+                  <span>${esc(done ? meta.undoneAction : meta.doneAction)}</span>
+                </button>`
+              : ""
+          }
+          ${
+            canEdit
               ? `
                 <div class="btn-row">
                   <button type="button" class="btn btn-outline" id="btn-wish-edit">${ICONS.edit}<span>Изменить</span></button>
                   <button type="button" class="btn btn-danger-soft" id="btn-wish-delete">${ICONS.trash}<span>Удалить</span></button>
                 </div>`
-              : `
-                <button type="button" class="btn ${wish.reserved_by_me ? "btn-sage" : "btn-primary"} btn-block" id="btn-wish-reserve">
-                  ${wish.reserved_by_me ? ICONS.check : ICONS.gift}
-                  <span>${wish.reserved_by_me ? "Снять секретную бронь" : "Тайно забронировать подарок"}</span>
-                </button>
-                <button type="button" class="btn btn-outline btn-block" id="btn-wish-gifted">
-                  <span>${wish.is_gifted ? "Вернуть в список желаний" : "Отметить как подаренное"}</span>
-                </button>`
+              : ""
           }
         </div>
       `,
@@ -1821,7 +2070,7 @@
               await API.deleteWish(wish.id);
               haptic("notify", "success");
               closeSheet();
-              showToast("Желание удалено");
+              showToast("Запись удалена");
               await loadWishlistData();
             } catch (err) {
               showToast(err.message);
@@ -1848,9 +2097,14 @@
         if (giftedBtn) {
           giftedBtn.addEventListener("click", async () => {
             try {
-              await API.updateWish(wish.id, { is_gifted: !wish.is_gifted });
+              await API.updateWish(wish.id, { is_completed: !done, is_gifted: !done });
               haptic("notify", "success");
               closeSheet();
+              if (!done && wish.category === "dreams") {
+                showToast("Замечательно! Мечта отмечена как сбывшаяся", true);
+              } else if (!done && wish.category === "watch") {
+                showToast("Отмечено как просмотренное");
+              }
               await loadWishlistData();
             } catch (err) {
               showToast(err.message);
@@ -1861,26 +2115,35 @@
     );
   }
 
-  function openWishFormSheet(existing) {
+  function openWishFormSheet(existing, forcedCategory) {
     const isEdit = Boolean(existing);
+    const activeCat = forcedCategory || (existing ? existing.category : state.wishCategory || "gifts");
+    const meta = getWishCategoryMeta(activeCat);
     const defaultCurr = (existing && existing.currency) || (state.couple && state.couple.currency) || "BYN";
     let uploadedImageUrl = existing ? existing.image_url || "" : "";
     let isHighPriority = existing ? existing.priority === "high" : false;
 
-    openSheet(
-      `
-        <div class="sheet-header">
-          <h3 class="sheet-title">${isEdit ? "Редактировать желание" : "Новое желание"}</h3>
-          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
-        </div>
-
-        <form id="wish-form">
-          <div class="field">
-            <label class="field-label">Название подарка</label>
-            <input name="title" class="field-input" type="text" required maxlength="160"
-                   placeholder="Например, Кожаный кошелёк" value="${esc(existing ? existing.title : "")}" />
+    const categorySwitcherHtml = !isEdit
+      ? `
+        <div class="field">
+          <label class="field-label">Категория</label>
+          <div class="segmented-control segmented-control-3" style="margin-bottom: 0;">
+            <button type="button" class="seg-btn ${activeCat === "gifts" ? "active" : ""}" data-form-cat="gifts">
+              ${ICONS.gift}<span>Подарки</span>
+            </button>
+            <button type="button" class="seg-btn ${activeCat === "watch" ? "active" : ""}" data-form-cat="watch">
+              ${ICONS.eye}<span>Посмотреть</span>
+            </button>
+            <button type="button" class="seg-btn ${activeCat === "dreams" ? "active" : ""}" data-form-cat="dreams">
+              ${ICONS.sparkles}<span>Мечты</span>
+            </button>
           </div>
+        </div>`
+      : "";
 
+    const priceFieldHtml =
+      activeCat === "gifts"
+        ? `
           <div class="field">
             <label class="field-label">Примерная цена</label>
             <div class="field-row-2">
@@ -1892,21 +2155,47 @@
                 ).join("")}
               </select>
             </div>
+          </div>`
+        : "";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${esc(isEdit ? meta.formEditTitle : meta.formCreateTitle)}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <form id="wish-form">
+          ${categorySwitcherHtml}
+
+          <div class="field">
+            <label class="field-label">${esc(meta.titleLabel)}</label>
+            <input name="title" class="field-input" type="text" required maxlength="160"
+                   placeholder="${esc(meta.titlePlaceholder)}" value="${esc(existing ? existing.title : "")}" />
+          </div>
+
+          ${priceFieldHtml}
+
+          <div class="field">
+            <label class="field-label">${esc(meta.noteFieldLabel)}</label>
+            <textarea name="note" class="field-textarea" maxlength="600" placeholder="${esc(meta.notePlaceholder)}">${esc(
+              existing && existing.note ? existing.note : ""
+            )}</textarea>
           </div>
 
           <div class="field">
-            <label class="field-label">Ссылка на товар</label>
+            <label class="field-label">${esc(meta.linkFieldLabel)}</label>
             <input name="link" class="field-input" type="url" maxlength="512"
                    placeholder="https://..." value="${esc(existing && existing.link ? existing.link : "")}" />
           </div>
 
           <div class="field">
-            <label class="field-label">Фото подарка</label>
+            <label class="field-label">${esc(meta.photoFieldLabel)}</label>
             <label class="photo-upload-box">
               <div class="photo-upload-preview" id="wish-photo-preview">
                 ${uploadedImageUrl ? `<img src="${esc(uploadedImageUrl)}" alt="Превью" />` : ICONS.camera}
               </div>
-              <div style="flex: 1;">
+              <div style="flex: 1; min-width: 0;">
                 <div style="font-weight: 700; font-size: 13.5px;" id="wish-upload-label">
                   ${uploadedImageUrl ? "Заменить фото" : "Загрузить фото с устройства"}
                 </div>
@@ -1914,26 +2203,39 @@
               </div>
               <input type="file" id="wish-file-input" accept="image/*" class="hidden" />
             </label>
-          </div>
-
-          <div class="field">
-            <label class="field-label">Комментарий (цвет, размер)</label>
-            <textarea name="note" class="field-textarea" maxlength="300" placeholder="Любые детали для партнёра...">${esc(
-              existing && existing.note ? existing.note : ""
-            )}</textarea>
+            <input
+              name="image_url_input"
+              id="wish-image-url-input"
+              class="field-input"
+              type="url"
+              maxlength="512"
+              style="margin-top: 8px; font-size: 13.5px; padding: 10px 13px;"
+              placeholder="Или вставьте прямую ссылку на фото..."
+              value="${esc(uploadedImageUrl && uploadedImageUrl.startsWith("http") ? uploadedImageUrl : "")}"
+            />
           </div>
 
           <div class="toggle-row" id="wish-priority-toggle">
-            <span class="toggle-row-text">Пометить «Очень хочу»</span>
+            <span class="toggle-row-text">${esc(meta.priorityToggleLabel)}</span>
             <span class="toggle-switch ${isHighPriority ? "on" : ""}" id="wish-priority-switch"></span>
           </div>
 
           <button type="submit" class="btn btn-primary btn-block" id="wish-submit-btn">
-            ${isEdit ? "Сохранить изменения" : "Добавить в вишлист"}
+            ${esc(isEdit ? "Сохранить изменения" : meta.submitCreateLabel)}
           </button>
         </form>
       `,
       (panel) => {
+        panel.querySelectorAll("[data-form-cat]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextCat = btn.getAttribute("data-form-cat");
+            if (nextCat && nextCat !== activeCat) {
+              haptic("select");
+              openWishFormSheet(null, nextCat);
+            }
+          });
+        });
+
         const sw = panel.querySelector("#wish-priority-switch");
         panel.querySelector("#wish-priority-toggle").addEventListener("click", () => {
           isHighPriority = !isHighPriority;
@@ -1943,6 +2245,18 @@
         const fileInput = panel.querySelector("#wish-file-input");
         const preview = panel.querySelector("#wish-photo-preview");
         const uploadLabel = panel.querySelector("#wish-upload-label");
+        const urlInput = panel.querySelector("#wish-image-url-input");
+
+        urlInput.addEventListener("input", () => {
+          const val = urlInput.value.trim();
+          if (val.startsWith("http://") || val.startsWith("https://")) {
+            uploadedImageUrl = val;
+            preview.innerHTML = `<img src="${esc(val)}" alt="Превью" onerror="this.remove();" />`;
+          } else if (!val && uploadedImageUrl.startsWith("http")) {
+            uploadedImageUrl = "";
+            preview.innerHTML = ICONS.camera;
+          }
+        });
 
         fileInput.addEventListener("change", () => {
           const file = fileInput.files && fileInput.files[0];
@@ -1953,6 +2267,7 @@
             try {
               const res = await API.uploadWishImage(String(reader.result));
               uploadedImageUrl = res.image_url;
+              urlInput.value = "";
               preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
               uploadLabel.textContent = "Фото загружено";
             } catch (err) {
@@ -1968,25 +2283,31 @@
           const btn = panel.querySelector("#wish-submit-btn");
           btn.disabled = true;
           const fd = new FormData(ev.target);
-          const rawPrice = String(fd.get("price") || "").trim();
+          const rawPrice = activeCat === "gifts" ? String(fd.get("price") || "").trim() : "";
+          const typedImgUrl = String(fd.get("image_url_input") || "").trim();
+          const finalImageUrl = uploadedImageUrl || typedImgUrl || null;
+
           const payload = {
+            category: activeCat,
             title: String(fd.get("title") || "").trim(),
             price: rawPrice !== "" ? Number(rawPrice) : null,
-            clear_price: isEdit && rawPrice === "",
-            currency: String(fd.get("currency") || defaultCurr),
+            clear_price: isEdit && activeCat === "gifts" && rawPrice === "",
+            currency: activeCat === "gifts" ? String(fd.get("currency") || defaultCurr) : null,
             link: String(fd.get("link") || "").trim() || null,
-            image_url: uploadedImageUrl || null,
+            image_url: finalImageUrl,
             note: String(fd.get("note") || "").trim() || null,
             priority: isHighPriority ? "high" : "normal",
           };
           try {
             if (isEdit) {
               await API.updateWish(existing.id, payload);
-              showToast("Желание обновлено");
+              showToast("Запись обновлена");
             } else {
               await API.createWish(payload);
-              state.wishOwnerTab = "mine";
-              showToast("Добавлено в ваш вишлист");
+              state.wishCategory = activeCat;
+              if (activeCat === "gifts") state.wishOwnerTab = "mine";
+              if (activeCat === "watch") state.wishWatchFilter = "active";
+              showToast(`Добавлено в «${meta.label}»`);
             }
             haptic("notify", "success");
             closeSheet();
