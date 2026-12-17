@@ -168,9 +168,9 @@ def serialize_place(
             date_label = start_lbl
 
     default_placeholder = (
-        "/static/assets/places/trip_placeholder.png"
+        "/static/assets/places/trip_placeholder.webp"
         if item.section == "trip"
-        else "/static/assets/places/date_placeholder.png"
+        else "/static/assets/places/date_placeholder.webp"
     )
 
     if hidden:
@@ -321,10 +321,10 @@ async def upload_place_image(
     try:
         with Image.open(io.BytesIO(binary)) as img:
             rgb = img.convert("RGB")
-            rgb.thumbnail((960, 960), Image.Resampling.LANCZOS)
-            filename = f"place_{uuid.uuid4().hex[:16]}.jpg"
+            rgb.thumbnail((880, 880), Image.Resampling.LANCZOS)
+            filename = f"place_{uuid.uuid4().hex[:16]}.webp"
             dest = settings.uploads_dir / filename
-            rgb.save(dest, format="JPEG", quality=86, optimize=True)
+            rgb.save(dest, format="WEBP", quality=82, method=4)
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Не удалось обработать изображение") from exc
 

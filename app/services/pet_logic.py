@@ -77,7 +77,7 @@ def get_growth_stage(level: int) -> tuple[str, str]:
 def get_pet_image_url(species: str, level: int) -> str:
     safe_species = species if species in VALID_SPECIES else "hedgehog"
     stage_key, _ = get_growth_stage(level)
-    return f"/static/assets/pets/{safe_species}_{stage_key}.png"
+    return f"/static/assets/pets/{safe_species}_{stage_key}.webp"
 
 
 def format_date_ru(d: date) -> str:

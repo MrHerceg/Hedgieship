@@ -1204,7 +1204,7 @@
       <section class="${pageSectionClass("onboarding", "onboarding-wrap")}">
         <div class="card onboarding-hero">
           <div class="onboarding-art-wrap">
-            <img src="/static/assets/pets/welcome_duo.png" alt="Ёжик и медвежонок" class="onboarding-art" />
+            <img src="/static/assets/pets/welcome_duo.webp" alt="Ёжик и медвежонок" class="onboarding-art" />
           </div>
           <h1 class="onboarding-title">Hedgieship</h1>
           <p class="onboarding-desc">
@@ -1227,12 +1227,12 @@
 
           <div class="pet-choice-grid" style="margin-top: 10px;">
             <button type="button" class="pet-choice-card ${sp === "hedgehog" ? "selected" : ""}" data-pick-species="hedgehog">
-              <img src="/static/assets/pets/hedgehog_baby.png" alt="Ёжик" />
+              <img src="/static/assets/pets/hedgehog_baby.webp" alt="Ёжик" />
               <span class="pet-choice-name">Ёжик</span>
               <span class="pet-choice-sub">Уютный хранитель</span>
             </button>
             <button type="button" class="pet-choice-card ${sp === "bear" ? "selected" : ""}" data-pick-species="bear">
-              <img src="/static/assets/pets/bear_baby.png" alt="Медвежонок" />
+              <img src="/static/assets/pets/bear_baby.webp" alt="Медвежонок" />
               <span class="pet-choice-name">Медвежонок</span>
               <span class="pet-choice-sub">Ласковый спутник</span>
             </button>
@@ -1386,7 +1386,7 @@
             ${renderAvatar(couple.partner, "mini-dot-avatar partner-tint")}
             <span>${esc(couple.partner.display_name)}:</span>
             <span class="partner-mood-chip">
-              <img src="/static/assets/moods/${species}_${partnerMood}.png" alt="${esc(MOOD_LABELS[partnerMood] || "")}" />
+              <img src="/static/assets/moods/${species}_${partnerMood}.webp" alt="${esc(MOOD_LABELS[partnerMood] || "")}" />
               <span>${esc(MOOD_LABELS[partnerMood] || "")}</span>
             </span>
           </div>`
@@ -1587,7 +1587,7 @@
               .map(
                 (m) => `
                 <button type="button" class="mood-btn mood-${m} ${myMood === m ? "active" : ""}" data-set-mood="${m}">
-                  <img src="/static/assets/moods/${species}_${m}.png" alt="${esc(MOOD_LABELS[m])}" />
+                  <img src="/static/assets/moods/${species}_${m}.webp" alt="${esc(MOOD_LABELS[m])}" />
                   <span>${esc(MOOD_LABELS[m])}</span>
                 </button>`
               )
@@ -2153,12 +2153,12 @@
 
         <div class="pet-choice-grid" style="margin-top: 6px;">
           <button type="button" class="pet-choice-card ${selectedSpecies === "hedgehog" ? "selected" : ""}" data-sheet-species="hedgehog">
-            <img src="/static/assets/pets/hedgehog_${stage}.png" alt="Ёжик" />
+            <img src="/static/assets/pets/hedgehog_${stage}.webp" alt="Ёжик" />
             <span class="pet-choice-name">Ёжик</span>
             <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
           </button>
           <button type="button" class="pet-choice-card ${selectedSpecies === "bear" ? "selected" : ""}" data-sheet-species="bear">
-            <img src="/static/assets/pets/bear_${stage}.png" alt="Медвежонок" />
+            <img src="/static/assets/pets/bear_${stage}.webp" alt="Медвежонок" />
             <span class="pet-choice-name">Медвежонок</span>
             <span class="pet-choice-sub">${esc(pet.stage_label)}</span>
           </button>
@@ -2790,7 +2790,7 @@
       return `
         <div class="card empty-state">
           <div style="width: 112px; height: 112px; margin: 0 auto 10px;">
-            <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.png" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
+            <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.webp" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
           </div>
           <h3 class="empty-state-title">
             ${
@@ -3682,7 +3682,7 @@
               const isTrip = state.placesSection === "trip";
               root.innerHTML = `
                 <div style="width: 112px; height: 112px; margin: 4px auto 12px;">
-                  <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.png" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
+                  <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.webp" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
                 </div>
                 <h4 class="empty-state-title">Пока нет запланированных мест</h4>
                 <p class="empty-state-desc" style="margin-bottom: 16px;">
@@ -4458,7 +4458,7 @@
         id: "watch",
         label: "Посмотреть",
         subtitle: "Фильмы и сериалы для уютных вечеров",
-        placeholder: "/static/assets/pets/watch_placeholder.png",
+        placeholder: "/static/assets/pets/watch_placeholder.webp",
         icon: ICONS.eye,
         priorityBadge: "Очень хочу",
         doneBadge: "Просмотрено",
@@ -4482,7 +4482,7 @@
         id: "dreams",
         label: "Мечты",
         subtitle: "Большие и маленькие мечты вашей пары",
-        placeholder: "/static/assets/pets/dream_placeholder.png",
+        placeholder: "/static/assets/pets/dream_placeholder.webp",
         icon: ICONS.sparkles,
         priorityBadge: "Главная мечта",
         doneBadge: "Сбылось",
@@ -4505,7 +4505,7 @@
       id: "gifts",
       label: "Подарки",
       subtitle: "Подарки и сюрпризы друг для друга",
-      placeholder: "/static/assets/pets/gift_placeholder.png",
+      placeholder: "/static/assets/pets/gift_placeholder.webp",
       icon: ICONS.gift,
       priorityBadge: "Очень хочу",
       doneBadge: "Подарено",
@@ -5488,12 +5488,12 @@
             <label class="field-label">Выберите общего питомца</label>
             <div class="pet-choice-grid" style="margin: 0;">
               <button type="button" class="pet-choice-card selected" data-new-species="hedgehog">
-                <img src="/static/assets/pets/hedgehog_baby.png" alt="Ёжик" />
+                <img src="/static/assets/pets/hedgehog_baby.webp" alt="Ёжик" />
                 <span class="pet-choice-name">Ёжик</span>
                 <span class="pet-choice-sub">Уютный хранитель</span>
               </button>
               <button type="button" class="pet-choice-card" data-new-species="bear">
-                <img src="/static/assets/pets/bear_baby.png" alt="Медвежонок" />
+                <img src="/static/assets/pets/bear_baby.webp" alt="Медвежонок" />
                 <span class="pet-choice-name">Медвежонок</span>
                 <span class="pet-choice-sub">Ласковый спутник</span>
               </button>

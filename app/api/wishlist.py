@@ -190,10 +190,10 @@ async def upload_wishlist_image(
     try:
         with Image.open(io.BytesIO(binary)) as img:
             rgb = img.convert("RGB")
-            rgb.thumbnail((960, 960), Image.Resampling.LANCZOS)
-            filename = f"wish_{uuid.uuid4().hex[:16]}.jpg"
+            rgb.thumbnail((880, 880), Image.Resampling.LANCZOS)
+            filename = f"wish_{uuid.uuid4().hex[:16]}.webp"
             dest = settings.uploads_dir / filename
-            rgb.save(dest, format="JPEG", quality=86, optimize=True)
+            rgb.save(dest, format="WEBP", quality=82, method=4)
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Не удалось обработать изображение") from exc
 
