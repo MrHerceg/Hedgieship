@@ -2772,7 +2772,7 @@
                 <div style="font-weight: 700; font-size: 13.5px;" id="wish-upload-label">
                   ${uploadedImageUrl ? "Заменить фото" : "Загрузить и кадрировать фото"}
                 </div>
-                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 5 МБ · обрезка и поворот</div>
+                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 15 МБ · обрезка и поворот</div>
               </div>
               <input type="file" id="wish-file-input" accept="image/*" class="hidden" />
             </label>
@@ -2845,6 +2845,10 @@
           const file = fileInput.files && fileInput.files[0];
           fileInput.value = "";
           if (!file) return;
+          if (file.size > 15 * 1024 * 1024) {
+            showToast("Фото слишком большое (максимум 15 МБ)");
+            return;
+          }
           const reader = new FileReader();
           reader.onload = () => {
             const defaultRatio = activeCat === "watch" ? "poster" : "square";

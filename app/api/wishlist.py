@@ -22,7 +22,7 @@ from app.models import Couple, User, WishlistItem
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB
 VALID_WISH_CATEGORIES = {"gifts", "watch", "dreams"}
 
 
@@ -183,7 +183,7 @@ async def upload_wishlist_image(
         raise HTTPException(status_code=400, detail="Некорректный формат изображения") from exc
 
     if len(binary) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=400, detail="Изображение слишком большое (максимум 5 МБ)")
+        raise HTTPException(status_code=400, detail="Изображение слишком большое (максимум 15 МБ)")
 
     try:
         with Image.open(io.BytesIO(binary)) as img:
