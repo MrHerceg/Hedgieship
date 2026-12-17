@@ -23,18 +23,37 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class CoupleMember(Base):
+    __tablename__ = "couple_members"
+    __table_args__ = (UniqueConstraint("couple_id", "user_id", name="uq_couple_member"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
 class Couple(Base):
     __tablename__ = "couples"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(128), default="Наша пара", nullable=False)
+    space_type: Mapped[str] = mapped_column(String(16), default="couple", nullable=False)  # couple | friend
     invite_code: Mapped[str] = mapped_column(String(16), unique=True, index=True, nullable=False)
     relationship_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="BYN", nullable=False)
     created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
-    members: Mapped[list[User]] = relationship("User", back_populates="couple", lazy="selectin")
+    members: Mapped[list[User]] = relationship(
+        "User",
+        secondary="couple_members",
+        lazy="selectin",
+    )
     pet: Mapped[Pet | None] = relationship("Pet", back_populates="couple", uselist=False, lazy="selectin")
 
 
@@ -48,6 +67,7 @@ class User(Base):
     last_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     avatar_file_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     avatar_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Active space pointer (user can belong to multiple spaces via couple_members)
     couple_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("couples.id", ondelete="SET NULL"), index=True, nullable=True
     )
@@ -57,7 +77,7 @@ class User(Base):
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    couple: Mapped[Couple | None] = relationship("Couple", back_populates="members", lazy="selectin")
+    couple: Mapped[Couple | None] = relationship("Couple", foreign_keys=[couple_id], lazy="selectin")
 
     @property
     def display_name(self) -> str:

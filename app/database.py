@@ -106,6 +106,30 @@ async def _run_safe_migrations(conn) -> None:
             )
         )
 
+    # 4. Add couples.space_type ('couple' | 'friend'), defaulting existing couples to 'couple'
+    space_type_col = await conn.execute(
+        text(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA = :db AND TABLE_NAME = 'couples' AND COLUMN_NAME = 'space_type'"
+        ),
+        {"db": settings.mysql_database},
+    )
+    if space_type_col.scalar_one() == 0:
+        await conn.execute(
+            text(
+                "ALTER TABLE couples "
+                "ADD COLUMN space_type VARCHAR(16) NOT NULL DEFAULT 'couple' AFTER name"
+            )
+        )
+
+    # 5. Backfill couple_members from existing users.couple_id so every existing couple member is preserved
+    await conn.execute(
+        text(
+            "INSERT IGNORE INTO couple_members (couple_id, user_id) "
+            "SELECT couple_id, id FROM users WHERE couple_id IS NOT NULL"
+        )
+    )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""
