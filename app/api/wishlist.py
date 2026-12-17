@@ -19,6 +19,7 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import Couple, User, WishlistItem
+from app.services.couple_service import get_space_members
 from app.services.notifier import send_telegram_message
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
@@ -134,8 +135,8 @@ async def list_wishlist(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+    members = await get_space_members(db, couple.id)
+    members_map = {u.id: serialize_user(u) for u in members}
 
     res = await db.execute(
         select(WishlistItem)
@@ -273,8 +274,8 @@ async def update_wishlist_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Запись не найдена")
 
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+    members = await get_space_members(db, couple.id)
+    members_map = {u.id: serialize_user(u) for u in members}
 
     category = _normalize_category(item.category)
     completed_val = body.is_completed if body.is_completed is not None else body.is_gifted
@@ -342,8 +343,8 @@ async def reserve_wishlist_item(
     await db.commit()
     await db.refresh(item)
 
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+    members = await get_space_members(db, couple.id)
+    members_map = {u.id: serialize_user(u) for u in members}
     return {"item": _serialize_wish(item, current_user, couple, members_map)}
 
 

@@ -16,12 +16,14 @@ from app.api.common import (
     compute_date_countdown,
     serialize_couple,
     serialize_user,
+    serialize_user_spaces,
 )
 from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
-from app.models import Couple, DailyMood, ImportantDate, User
+from app.models import DailyMood, ImportantDate, User
 from app.services.checkin_logic import get_current_week_brief
+from app.services.couple_service import ensure_active_couple, get_space_members
 from app.services.pet_logic import serialize_pet_state
 
 router = APIRouter(tags=["me"])
@@ -39,27 +41,21 @@ async def get_bootstrap(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return complete initial state for the Mini App."""
+    """Return complete initial state for the Mini App including all user spaces."""
     user_data = serialize_user(current_user)
-    if current_user.couple_id is None:
-        return {
-            "user": user_data,
-            "couple": None,
-            "pet": None,
-            "moods": None,
-            "upcoming_dates": [],
-            "bot_username": settings.bot_username,
-        }
+    couple = await ensure_active_couple(db, current_user)
+    spaces = await serialize_user_spaces(db, current_user)
 
-    couple_res = await db.execute(select(Couple).where(Couple.id == current_user.couple_id))
-    couple = couple_res.scalar_one_or_none()
     if couple is None:
+        await db.commit()
         return {
             "user": user_data,
             "couple": None,
+            "spaces": spaces,
             "pet": None,
             "moods": None,
             "upcoming_dates": [],
+            "checkin_brief": None,
             "bot_username": settings.bot_username,
         }
 
@@ -67,11 +63,13 @@ async def get_bootstrap(
     pet_data = await serialize_pet_state(db, couple, current_user)
     await db.commit()
 
-    # Today's moods
+    # Today's moods (scoped by member user IDs so daily mood works across all user spaces)
     today = settings.today_local()
+    members = await get_space_members(db, couple.id)
+    member_ids = [m.id for m in members]
     mood_res = await db.execute(
         select(DailyMood).where(
-            DailyMood.couple_id == couple.id,
+            DailyMood.user_id.in_(member_ids),
             DailyMood.mood_date == today,
         )
     )
@@ -117,6 +115,7 @@ async def get_bootstrap(
     return {
         "user": user_data,
         "couple": couple_data,
+        "spaces": spaces,
         "pet": pet_data,
         "moods": moods_data,
         "upcoming_dates": upcoming,

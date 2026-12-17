@@ -105,3 +105,4 @@ async def submit_current_week_checkin(
             )
 
     return overview
+

@@ -14,6 +14,7 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import DailyMood, User
+from app.services.couple_service import get_space_members
 
 router = APIRouter(prefix="/mood", tags=["mood"])
 
@@ -32,15 +33,17 @@ async def get_today_moods(
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
     today = settings.today_local()
+    members = await get_space_members(db, couple.id)
+    member_ids = [m.id for m in members]
 
     res = await db.execute(
         select(DailyMood).where(
-            DailyMood.couple_id == couple.id,
+            DailyMood.user_id.in_(member_ids),
             DailyMood.mood_date == today,
         )
     )
     mood_map = {m.user_id: m for m in res.scalars().all()}
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    partner = next((m for m in members if m.id != current_user.id), None)
 
     my_mood = mood_map.get(current_user.id)
     partner_mood = mood_map.get(partner.id) if partner else None

@@ -23,7 +23,14 @@ from app.auth import upsert_telegram_user
 from app.config import settings
 from app.database import async_session_factory
 from app.models import Couple, User
-from app.services.couple_service import create_couple_for_user, join_couple_by_code
+from app.services.couple_service import (
+    create_couple_for_user,
+    ensure_active_couple,
+    get_space_members,
+    get_user_spaces,
+    join_couple_by_code,
+    space_type_label,
+)
 from app.services.pet_logic import serialize_pet_state
 
 logger = logging.getLogger("hedgieship.bot")
@@ -49,10 +56,11 @@ def build_main_keyboard(has_couple: bool, is_complete: bool) -> InlineKeyboardMa
     if not has_couple:
         rows.append(
             [
-                InlineKeyboardButton(text="Создать пару", callback_data="pair:create"),
-                InlineKeyboardButton(text="Ввести код", callback_data="pair:enter_code"),
+                InlineKeyboardButton(text="Создать (Пара)", callback_data="pair:create:couple"),
+                InlineKeyboardButton(text="Создать (Друг)", callback_data="pair:create:friend"),
             ]
         )
+        rows.append([InlineKeyboardButton(text="Ввести код приглашения", callback_data="pair:enter_code")])
     elif not is_complete:
         rows.append([InlineKeyboardButton(text="Показать код приглашения", callback_data="pair:show_code")])
 
@@ -127,57 +135,64 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
             username=tg_user.username,
         )
 
-        # Handle deep-link invitation: /start invite_<CODE>
+        # Handle deep-link invitation: /start invite_<CODE> (works even if user already has other spaces!)
         args = (command.args or "").strip()
         if args.lower().startswith("invite_"):
             invite_code = args[7:].strip()
-            if user.couple_id is None and invite_code:
+            if invite_code:
                 try:
                     couple, partner = await join_couple_by_code(db, user, invite_code)
-                    partner_label = partner.display_name if partner else "партнёру"
+                    partner_label = partner.display_name if partner else "участнику"
+                    type_lbl = space_type_label(couple.space_type)
                     await message.answer(
-                        f"Вы успешно присоединились к паре «{couple.name}» вместе с {partner_label}.\n\n"
-                        "Откройте мини-приложение Hedgieship, чтобы заботиться об общем питомце, "
-                        "вести вишлист, важные даты и списки покупок и дел.",
+                        f"Вы успешно присоединились к пространству «{couple.name}» ({type_lbl}) "
+                        f"вместе с {partner_label}.\n\n"
+                        "Откройте мини-приложение Hedgieship — переключаться между всеми вашими пространствами "
+                        "можно прямо в верхней шапке приложения.",
                         reply_markup=build_main_keyboard(has_couple=True, is_complete=True),
                     )
                     return
                 except ValueError as exc:
                     await message.answer(
                         f"Не удалось присоединиться по ссылке: {exc}",
-                        reply_markup=build_main_keyboard(has_couple=False, is_complete=False),
+                        reply_markup=build_main_keyboard(has_couple=bool(user.couple_id), is_complete=False),
                     )
                     return
 
-        if user.couple_id is not None:
-            couple_res = await db.execute(select(Couple).where(Couple.id == user.couple_id))
-            couple = couple_res.scalar_one_or_none()
-            if couple is not None:
-                members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-                members = list(members_res.scalars().all())
-                is_complete = len(members) >= 2
-                pet = await serialize_pet_state(db, couple, user)
-                await db.commit()
+        couple = await ensure_active_couple(db, user)
+        spaces = await get_user_spaces(db, user.id)
+        if couple is not None:
+            members = await get_space_members(db, couple.id)
+            is_complete = len(members) >= 2
+            pet = await serialize_pet_state(db, couple, user)
+            await db.commit()
 
-                lines = [
-                    f"С возвращением в Hedgieship, {user.display_name}.",
-                    f"Пара: {couple.name}",
+            type_lbl = space_type_label(couple.space_type)
+            lines = [
+                f"С возвращением в Hedgieship, {user.display_name}.",
+                f"Активное пространство: {couple.name} ({type_lbl})",
+            ]
+            if len(spaces) > 1:
+                lines.append(f"Всего пространств: {len(spaces)}")
+            lines.extend(
+                [
                     f"Питомец: {pet['name']} ({pet['species_label']}, {pet['stage_label']}, уровень {pet['level']})",
                     f"Огонёк активности: {pet['streak_days']} дн.",
                     f"Кормление сегодня: твои тапы {pet['my_taps']}/30",
                 ]
-                if not is_complete:
-                    invite_link = f"https://t.me/{settings.bot_username}?start=invite_{couple.invite_code}"
-                    lines.append("")
-                    lines.append("Партнёр пока не подключился.")
-                    lines.append(f"Код приглашения: {couple.invite_code}")
-                    lines.append(f"Ссылка для партнёра: {invite_link}")
+            )
+            if not is_complete:
+                invite_link = f"https://t.me/{settings.bot_username}?start=invite_{couple.invite_code}"
+                lines.append("")
+                lines.append("Второй участник пока не подключился.")
+                lines.append(f"Код приглашения: {couple.invite_code}")
+                lines.append(f"Ссылка для приглашения: {invite_link}")
 
-                await message.answer(
-                    "\n".join(lines),
-                    reply_markup=build_main_keyboard(has_couple=True, is_complete=is_complete),
-                )
-                return
+            await message.answer(
+                "\n".join(lines),
+                reply_markup=build_main_keyboard(has_couple=True, is_complete=is_complete),
+            )
+            return
 
     welcome_text = (
         f"Добро пожаловать в Hedgieship, {tg_user.first_name or 'друг'}.\n\n"
@@ -207,30 +222,27 @@ async def cmd_code(message: Message) -> None:
             username=tg_user.username,
             refresh_avatar=False,
         )
-        if user.couple_id is None:
+        couple = await ensure_active_couple(db, user)
+        if couple is None:
             await message.answer(
-                "Вы пока не состоите в паре. Создайте пару или введите код партнёра.",
+                "У вас пока нет пространства. Создайте новое пространство или введите код приглашения.",
                 reply_markup=build_main_keyboard(has_couple=False, is_complete=False),
             )
             return
 
-        couple_res = await db.execute(select(Couple).where(Couple.id == user.couple_id))
-        couple = couple_res.scalar_one_or_none()
-        if couple is None:
-            return
-        members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-        members = list(members_res.scalars().all())
+        members = await get_space_members(db, couple.id)
         invite_link = f"https://t.me/{settings.bot_username}?start=invite_{couple.invite_code}"
+        type_lbl = space_type_label(couple.space_type)
 
         if len(members) >= 2:
             await message.answer(
-                f"Ваша пара «{couple.name}» уже в сборе.\n"
+                f"Активное пространство «{couple.name}» ({type_lbl}) уже в сборе.\n"
                 f"Код пространства: {couple.invite_code}",
                 reply_markup=build_main_keyboard(has_couple=True, is_complete=True),
             )
         else:
             await message.answer(
-                f"Код приглашения для вашей половинки: {couple.invite_code}\n\n"
+                f"Код приглашения в пространство «{couple.name}» ({type_lbl}): {couple.invite_code}\n\n"
                 f"Или просто перешлите эту ссылку:\n{invite_link}",
                 reply_markup=build_main_keyboard(has_couple=True, is_complete=False),
             )
@@ -249,9 +261,11 @@ async def cmd_help(message: Message) -> None:
     )
 
 
-@bot_router.callback_query(F.data == "pair:create")
+@bot_router.callback_query(F.data.startswith("pair:create"))
 async def cb_create_couple(callback: CallbackQuery) -> None:
     tg_user = callback.from_user
+    parts = (callback.data or "").split(":")
+    s_type = parts[2] if len(parts) >= 3 and parts[2] in {"couple", "friend"} else "couple"
     async with async_session_factory() as db:
         user = await upsert_telegram_user(
             db=db,
@@ -262,19 +276,20 @@ async def cb_create_couple(callback: CallbackQuery) -> None:
             refresh_avatar=False,
         )
         try:
-            couple = await create_couple_for_user(db, user)
+            couple = await create_couple_for_user(db, user, space_type=s_type)
         except ValueError as exc:
             await callback.answer(str(exc), show_alert=True)
             return
 
     invite_link = f"https://t.me/{settings.bot_username}?start=invite_{couple.invite_code}"
-    await callback.answer("Пара создана")
+    type_lbl = space_type_label(couple.space_type)
+    await callback.answer("Пространство создано")
     if callback.message:
         await callback.message.answer(
-            "Пространство вашей пары создано.\n\n"
+            f"Новое пространство создано (тип: {type_lbl}).\n\n"
             f"Код приглашения: {couple.invite_code}\n"
-            f"Ссылка для партнёра:\n{invite_link}\n\n"
-            "Отправьте код или ссылку партнёру и открывайте приложение Hedgieship.",
+            f"Ссылка для приглашения:\n{invite_link}\n\n"
+            "Отправьте код или ссылку близкому человеку и открывайте Hedgieship.",
             reply_markup=build_main_keyboard(has_couple=True, is_complete=False),
         )
 
@@ -285,20 +300,20 @@ async def cb_show_code(callback: CallbackQuery) -> None:
     async with async_session_factory() as db:
         res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
         user = res.scalar_one_or_none()
-        if user is None or user.couple_id is None:
-            await callback.answer("Сначала создайте пару", show_alert=True)
-            return
-        c_res = await db.execute(select(Couple).where(Couple.id == user.couple_id))
-        couple = c_res.scalar_one_or_none()
+        couple = await ensure_active_couple(db, user) if user is not None else None
         if couple is None:
-            await callback.answer("Пара не найдена", show_alert=True)
+            await callback.answer("Сначала создайте пространство", show_alert=True)
             return
         invite_link = f"https://t.me/{settings.bot_username}?start=invite_{couple.invite_code}"
+        type_lbl = space_type_label(couple.space_type)
+        space_name = couple.name
 
     await callback.answer()
     if callback.message:
         await callback.message.answer(
-            f"Код приглашения: {couple.invite_code}\nСсылка для партнёра:\n{invite_link}"
+            f"Пространство: «{space_name}» ({type_lbl})\n"
+            f"Код приглашения: {couple.invite_code}\n"
+            f"Ссылка для приглашения:\n{invite_link}"
         )
 
 
@@ -350,9 +365,10 @@ async def handle_invite_code_message(message: Message, state: FSMContext) -> Non
             return
 
     await state.clear()
-    partner_label = partner.display_name if partner else "партнёру"
+    partner_label = partner.display_name if partner else "близким человеком"
+    type_lbl = space_type_label(couple.space_type)
     await message.answer(
-        f"Готово! Вы объединились в пару «{couple.name}» вместе с {partner_label}.\n"
+        f"Готово! Вы присоединились к пространству «{couple.name}» ({type_lbl}) вместе с {partner_label}.\n"
         "Открывайте Hedgieship и знакомьтесь с вашим общим питомцем.",
         reply_markup=build_main_keyboard(has_couple=True, is_complete=True),
     )

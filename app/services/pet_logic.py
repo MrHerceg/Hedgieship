@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models import Couple, Pet, PetDailyFeed, PetDailySynergy, PetStreakFreeze, User
+from app.services.couple_service import get_space_members
 
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
@@ -167,7 +168,8 @@ async def serialize_pet_state(
     )
     feeds_by_user = {f.user_id: f for f in feeds_res.scalars().all()}
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
 
     my_taps = feeds_by_user[current_user.id].taps if current_user.id in feeds_by_user else 0
     partner_taps = feeds_by_user[partner.id].taps if partner and partner.id in feeds_by_user else 0
@@ -278,7 +280,8 @@ async def process_pet_tap(
             xp_gained += 5  # Personal completion bonus (total 15 XP per partner)
             user_completed_now = True
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     partner_done = False
     if partner is not None:
         p_res = await db.execute(
@@ -373,7 +376,8 @@ async def get_streak_calendar(
             PetDailyFeed.feed_date <= last_day,
         )
     )
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     my_taps_map: dict[date, int] = {}
     partner_taps_map: dict[date, int] = {}
     for row in feeds_res.scalars().all():
@@ -482,7 +486,8 @@ async def apply_streak_freeze(
     await recalculate_pet_streak(db, pet, today)
     await db.commit()
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     pet_state = await serialize_pet_state(db, couple, current_user)
     cal = await get_streak_calendar(
         db=db,

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models import Couple, User, WeeklyCheckin
+from app.services.couple_service import get_space_members
 
 CHECKIN_QUESTIONS: list[dict[str, str]] = [
     {
@@ -135,8 +136,7 @@ async def build_checkins_overview(
     today = settings.today_local()
     current_week_start = get_week_start(today)
 
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id).order_by(User.id.asc()))
-    members = list(members_res.scalars().all())
+    members = await get_space_members(db, couple.id)
     partner = next((m for m in members if m.id != current_user.id), None)
 
     rows_res = await db.execute(
@@ -246,3 +246,4 @@ async def get_current_week_brief(
         "partner_completed": partner_done,
         "both_completed": my_done and partner_done,
     }
+

@@ -11,6 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models import Couple, ImportantDate, ShoppingItem, TodoItem, User, WishlistItem
+from app.services.couple_service import (
+    ensure_active_couple,
+    get_space_members,
+    get_user_spaces,
+    normalize_space_type,
+    space_type_label,
+)
+from app.services.pet_logic import get_or_create_pet, get_pet_image_url, recalculate_pet_streak
 
 VALID_THEMES = {"pearl_rose", "mint_cream", "sky_silk", "peach_sunset"}
 VALID_CURRENCIES = {"BYN", "RUB", "USD", "EUR"}
@@ -55,21 +63,17 @@ def serialize_user(user: User) -> dict[str, Any]:
 
 
 async def require_couple(db: AsyncSession, user: User) -> Couple:
-    if user.couple_id is None:
+    couple = await ensure_active_couple(db, user)
+    if couple is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Сначала создайте пару или присоединитесь по коду приглашения",
+            detail="Сначала создайте пространство или присоединитесь по коду приглашения",
         )
-    res = await db.execute(select(Couple).where(Couple.id == user.couple_id))
-    couple = res.scalar_one_or_none()
-    if couple is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Пара не найдена")
     return couple
 
 
 async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User) -> dict[str, Any]:
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id).order_by(User.id.asc()))
-    members = list(members_res.scalars().all())
+    members = await get_space_members(db, couple.id)
     partner = next((m for m in members if m.id != current_user.id), None)
 
     today = settings.today_local()
@@ -113,10 +117,13 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
 
     bot_username = settings.bot_username
     invite_link = f"https://t.me/{bot_username}?start=invite_{couple.invite_code}" if bot_username else None
+    s_type = normalize_space_type(getattr(couple, "space_type", "couple"))
 
     return {
         "id": couple.id,
         "name": couple.name,
+        "space_type": s_type,
+        "space_type_label": space_type_label(s_type),
         "invite_code": couple.invite_code,
         "invite_link": invite_link,
         "relationship_start_date": (
@@ -138,13 +145,43 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
     }
 
 
+async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[dict[str, Any]]:
+    """Serialize compact switcher summaries for every space the user belongs to."""
+    spaces = await get_user_spaces(db, current_user.id)
+    today = settings.today_local()
+    out: list[dict[str, Any]] = []
+    for sp in spaces:
+        members = await get_space_members(db, sp.id)
+        partner = next((m for m in members if m.id != current_user.id), None)
+        pet = await get_or_create_pet(db, sp.id)
+        streak, _, _ = await recalculate_pet_streak(db, pet, today)
+        s_type = normalize_space_type(getattr(sp, "space_type", "couple"))
+        out.append(
+            {
+                "id": sp.id,
+                "name": sp.name,
+                "space_type": s_type,
+                "space_type_label": space_type_label(s_type),
+                "invite_code": sp.invite_code,
+                "is_active": current_user.couple_id == sp.id,
+                "is_complete": len(members) >= 2,
+                "me": serialize_user(current_user),
+                "partner": serialize_user(partner) if partner else None,
+                "pet_name": pet.name,
+                "pet_species": pet.species,
+                "pet_image_url": get_pet_image_url(pet.species, pet.level),
+                "streak_days": streak,
+            }
+        )
+    return out
+
+
 def compute_date_countdown(event_date: date, is_recurring: bool, today: date) -> dict[str, Any]:
     """Compute Russian countdown text and sort key for an important date."""
     if is_recurring:
         try:
             target = event_date.replace(year=today.year)
         except ValueError:
-            # Handle Feb 29 on non-leap years
             target = date(today.year, 2, 28)
         if target < today:
             try:
@@ -184,4 +221,3 @@ def compute_date_countdown(event_date: date, is_recurring: bool, today: date) ->
         "status_kind": status_kind,
         "sort_key": sort_key,
     }
-

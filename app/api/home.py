@@ -13,6 +13,7 @@ from app.api.common import require_couple, serialize_user
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import ShoppingItem, TodoItem, User
+from app.services.couple_service import get_space_members
 from app.services.notifier import notify_partner_list_addition
 
 router = APIRouter(prefix="/home", tags=["home"])
@@ -84,8 +85,8 @@ async def get_home_data(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
-    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
-    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+    members = await get_space_members(db, couple.id)
+    members_map = {u.id: serialize_user(u) for u in members}
 
     shop_res = await db.execute(
         select(ShoppingItem)
