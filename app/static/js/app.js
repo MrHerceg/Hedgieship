@@ -96,17 +96,42 @@
     }
   }
 
+  let activeToastEl = null;
+  let activeToastTimer = null;
+  let activeToastRemoveTimer = null;
+
   function showToast(message, celebrate = false) {
-    const el = document.createElement("div");
-    el.className = `toast${celebrate ? " celebrate" : ""}`;
-    el.textContent = message;
-    els.toastContainer.appendChild(el);
-    setTimeout(() => {
-      el.style.transition = "opacity 0.25s ease, transform 0.25s ease";
-      el.style.opacity = "0";
-      el.style.transform = "translateY(-8px)";
-      setTimeout(() => el.remove(), 260);
-    }, celebrate ? 3200 : 2300);
+    const duration = celebrate ? 3200 : 2200;
+
+    // Deduplicate: if exact same toast is already visible, just keep it without stacking
+    if (activeToastEl && activeToastEl.isConnected && activeToastEl.textContent === message) {
+      clearTimeout(activeToastTimer);
+      clearTimeout(activeToastRemoveTimer);
+      activeToastEl.style.transition = "";
+      activeToastEl.style.opacity = "1";
+      activeToastEl.style.transform = "translateY(0)";
+    } else {
+      clearTimeout(activeToastTimer);
+      clearTimeout(activeToastRemoveTimer);
+      els.toastContainer.innerHTML = "";
+      const el = document.createElement("div");
+      el.className = `toast${celebrate ? " celebrate" : ""}`;
+      el.textContent = message;
+      els.toastContainer.appendChild(el);
+      activeToastEl = el;
+    }
+
+    const targetEl = activeToastEl;
+    activeToastTimer = setTimeout(() => {
+      if (!targetEl || !targetEl.isConnected) return;
+      targetEl.style.transition = "opacity 0.25s ease, transform 0.25s ease";
+      targetEl.style.opacity = "0";
+      targetEl.style.transform = "translateY(-8px)";
+      activeToastRemoveTimer = setTimeout(() => {
+        if (targetEl.isConnected) targetEl.remove();
+        if (activeToastEl === targetEl) activeToastEl = null;
+      }, 260);
+    }, duration);
   }
 
   function applyTheme(themeId) {
@@ -1262,6 +1287,8 @@
   // =========================================================================
   // Pet Tapping Engine (Smooth 60fps Optimistic UI + Batched Server Sync)
   // =========================================================================
+  let lastFedReminderAt = 0;
+
   function handlePetTap(ev) {
     if (ev.target.closest("#btn-switch-pet")) return;
     const pet = state.pet;
@@ -1286,10 +1313,14 @@
 
     if (pet.my_taps >= pet.taps_target_per_partner) {
       haptic("impact", "soft");
-      if (!pet.both_done && pet.has_partner) {
-        showToast(`Твои 30/30 готовы! Ждём тапы ${pet.partner_name}`);
-      } else if (pet.both_done) {
-        showToast(`${pet.name} уже сыт и доволен сегодня`);
+      const now = Date.now();
+      if (now - lastFedReminderAt > 2600) {
+        lastFedReminderAt = now;
+        if (!pet.both_done && pet.has_partner) {
+          showToast(`Твои 30/30 готовы! Ждём тапы ${pet.partner_name}`);
+        } else if (pet.both_done) {
+          showToast(`${pet.name} уже сыт и доволен сегодня`);
+        }
       }
       return;
     }
