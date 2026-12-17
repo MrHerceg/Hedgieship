@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Couple, ImportantDate, ShoppingItem, TodoItem, User, WishlistItem
+from app.models import Couple, ImportantDate, PlaceItem, ShoppingItem, TodoItem, User, WishlistItem
 from app.services.couple_service import (
     ensure_active_couple,
     get_space_members,
@@ -115,6 +115,15 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
         )
     ).scalar_one()
 
+    places_count = (
+        await db.execute(
+            select(func.count(PlaceItem.id)).where(
+                PlaceItem.couple_id == couple.id,
+                PlaceItem.is_visited.is_(False),
+            )
+        )
+    ).scalar_one()
+
     bot_username = settings.bot_username
     invite_link = f"https://t.me/{bot_username}?start=invite_{couple.invite_code}" if bot_username else None
     s_type = normalize_space_type(getattr(couple, "space_type", "couple"))
@@ -141,6 +150,7 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
             "open_todos_count": open_todos_count,
             "open_shopping_count": open_shopping_count,
             "dates_count": dates_count,
+            "places_count": places_count,
         },
     }
 

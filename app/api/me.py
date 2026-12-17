@@ -21,7 +21,8 @@ from app.api.common import (
 from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
-from app.models import DailyMood, ImportantDate, User
+from app.models import DailyMood, ImportantDate, PlaceItem, User
+from app.api.places import serialize_place
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
 from app.services.pet_logic import serialize_pet_state
@@ -55,6 +56,7 @@ async def get_bootstrap(
             "pet": None,
             "moods": None,
             "upcoming_dates": [],
+            "upcoming_places": [],
             "checkin_brief": None,
             "bot_username": settings.bot_username,
         }
@@ -110,6 +112,25 @@ async def get_bootstrap(
         )
     serialized_dates.sort(key=lambda d: d["_sort"])
     upcoming = [{k: v for k, v in d.items() if k != "_sort"} for d in serialized_dates[:3]]
+
+    # Nearest 2 upcoming scheduled places (dates/meetings/trips)
+    places_res = await db.execute(
+        select(PlaceItem).where(
+            PlaceItem.couple_id == couple.id,
+            PlaceItem.is_visited.is_(False),
+            PlaceItem.event_date.is_not(None),
+        )
+    )
+    users_by_id = {m.id: m for m in members}
+    now_local = settings.now_local()
+    serialized_places = [
+        serialize_place(p, couple, current_user, users_by_id, now_local)
+        for p in places_res.scalars().all()
+        if (p.end_date and p.end_date >= today) or (p.event_date and p.event_date >= today)
+    ]
+    serialized_places.sort(key=lambda x: (x["_sort_days"], x["event_time"] or "99:99", -x["id"]))
+    upcoming_places = [{k: v for k, v in p.items() if k != "_sort_days"} for p in serialized_places[:2]]
+
     checkin_brief = await get_current_week_brief(db, couple, current_user)
 
     return {
@@ -119,6 +140,7 @@ async def get_bootstrap(
         "pet": pet_data,
         "moods": moods_data,
         "upcoming_dates": upcoming,
+        "upcoming_places": upcoming_places,
         "checkin_brief": checkin_brief,
         "bot_username": settings.bot_username,
     }

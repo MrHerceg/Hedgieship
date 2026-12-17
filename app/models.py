@@ -292,3 +292,39 @@ class NotificationBatch(Base):
     items_json: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
+
+class PlaceItem(Base):
+    __tablename__ = "place_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_by_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    section: Mapped[str] = mapped_column(String(16), default="date", index=True, nullable=False)  # date | trip
+    place_kind: Mapped[str] = mapped_column(
+        String(24), default="planned", nullable=False
+    )  # date: planned | spontaneous ; trip: city | trip
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    location: Mapped[str | None] = mapped_column(String(220), nullable=True)
+    event_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
+    event_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # HH:MM
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    is_surprise: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    surprise_revealed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_visited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    visited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    remind_day_before: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    remind_2h_before: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    reminded_day_before: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reminded_2h_before: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+

@@ -21,6 +21,7 @@ from app.bot.handlers import bot_router, configure_bot_ui
 from app.config import PROJECT_ROOT, settings
 from app.database import engine, init_db
 from app.main import app
+from app.services.place_reminders import run_place_reminders_loop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -152,6 +153,7 @@ async def run_all(enable_tunnel: bool, skip_bot: bool) -> None:
             await dp.start_polling(bot, handle_signals=False)
 
         tasks.append(asyncio.create_task(_run_bot(), name="telegram_bot"))
+        tasks.append(asyncio.create_task(run_place_reminders_loop(60), name="place_reminders"))
     elif not skip_bot:
         logger.warning("BOT_TOKEN is empty; Telegram bot polling disabled.")
 
