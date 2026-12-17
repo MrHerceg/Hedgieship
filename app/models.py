@@ -197,15 +197,19 @@ class WishlistItem(Base):
     owner_user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    category: Mapped[str] = mapped_column(
+        String(24), default="gifts", index=True, nullable=False
+    )  # gifts | watch | dreams
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
     link: Mapped[str | None] = mapped_column(String(512), nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(600), nullable=True)
     priority: Mapped[str] = mapped_column(String(16), default="normal", nullable=False)  # normal | high
     reserved_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     is_gifted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+

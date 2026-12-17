@@ -1,4 +1,4 @@
-"""Wishlist CRUD, base64 image upload with Pillow optimization, and secret gift booking."""
+"""Wishlist CRUD with categories (gifts, watch, dreams), photo uploads, and secret gift booking."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.common import CURRENCY_SYMBOLS, VALID_CURRENCIES, require_couple
+from app.api.common import CURRENCY_SYMBOLS, VALID_CURRENCIES, require_couple, serialize_user
 from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
@@ -23,28 +23,32 @@ from app.models import Couple, User, WishlistItem
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+VALID_WISH_CATEGORIES = {"gifts", "watch", "dreams"}
 
 
 class CreateWishlistRequest(BaseModel):
+    category: str = Field(default="gifts")  # gifts | watch | dreams
     title: str = Field(..., min_length=1, max_length=160)
     price: Decimal | None = Field(default=None, ge=0, le=99999999)
     currency: str | None = None
     link: str | None = Field(default=None, max_length=512)
     image_url: str | None = Field(default=None, max_length=512)
-    note: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=600)
     priority: str = Field(default="normal")  # normal | high
 
 
 class UpdateWishlistRequest(BaseModel):
+    category: str | None = None
     title: str | None = Field(default=None, min_length=1, max_length=160)
     price: Decimal | None = Field(default=None, ge=0, le=99999999)
     clear_price: bool = False
     currency: str | None = None
     link: str | None = Field(default=None, max_length=512)
     image_url: str | None = Field(default=None, max_length=512)
-    note: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=600)
     priority: str | None = None
     is_gifted: bool | None = None
+    is_completed: bool | None = None
 
 
 class ReserveWishlistRequest(BaseModel):
@@ -68,11 +72,22 @@ def _sanitize_url(url: str | None) -> str | None:
     return f"https://{cleaned}"[:512]
 
 
-def _serialize_wish(item: WishlistItem, current_user: User, couple: Couple) -> dict[str, Any]:
+def _normalize_category(raw: str | None) -> str:
+    cat = (raw or "gifts").strip().lower()
+    return cat if cat in VALID_WISH_CATEGORIES else "gifts"
+
+
+def _serialize_wish(
+    item: WishlistItem,
+    current_user: User,
+    couple: Couple,
+    members_map: dict[int, dict[str, Any]],
+) -> dict[str, Any]:
+    category = _normalize_category(getattr(item, "category", "gifts"))
     is_mine = item.owner_user_id == current_user.id
     curr = item.currency or couple.currency
     symbol = CURRENCY_SYMBOLS.get(curr, curr)
-    price_num = float(item.price) if item.price is not None else None
+    price_num = float(item.price) if item.price is not None and category == "gifts" else None
 
     if price_num is not None:
         formatted_price = (
@@ -84,13 +99,17 @@ def _serialize_wish(item: WishlistItem, current_user: User, couple: Couple) -> d
     else:
         price_display = None
 
-    # STRICT PRIVACY: owner NEVER sees if their partner reserved their gift!
-    is_reserved = False if is_mine else bool(item.reserved_by_user_id)
-    reserved_by_me = False if is_mine else (item.reserved_by_user_id == current_user.id)
+    # STRICT PRIVACY: secret booking applies only to partner's gifts; owner NEVER sees it!
+    is_reserved = False if (is_mine or category != "gifts") else bool(item.reserved_by_user_id)
+    reserved_by_me = (
+        False if (is_mine or category != "gifts") else (item.reserved_by_user_id == current_user.id)
+    )
 
     return {
         "id": item.id,
+        "category": category,
         "owner_user_id": item.owner_user_id,
+        "author": members_map.get(item.owner_user_id),
         "is_mine": is_mine,
         "title": item.title,
         "price": price_num,
@@ -104,6 +123,7 @@ def _serialize_wish(item: WishlistItem, current_user: User, couple: Couple) -> d
         "is_reserved": is_reserved,
         "reserved_by_me": reserved_by_me,
         "is_gifted": item.is_gifted,
+        "is_completed": item.is_gifted,
     }
 
 
@@ -113,6 +133,9 @@ async def list_wishlist(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
+    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+
     res = await db.execute(
         select(WishlistItem)
         .where(WishlistItem.couple_id == couple.id)
@@ -122,10 +145,26 @@ async def list_wishlist(
             WishlistItem.created_at.desc(),
         )
     )
-    items = [_serialize_wish(row, current_user, couple) for row in res.scalars().all()]
-    mine = [i for i in items if i["is_mine"]]
-    partner_items = [i for i in items if not i["is_mine"]]
-    return {"mine": mine, "partner": partner_items}
+    items = [_serialize_wish(row, current_user, couple, members_map) for row in res.scalars().all()]
+
+    gifts = [i for i in items if i["category"] == "gifts"]
+    watch = [i for i in items if i["category"] == "watch"]
+    dreams = [i for i in items if i["category"] == "dreams"]
+
+    mine = [i for i in gifts if i["is_mine"]]
+    partner_items = [i for i in gifts if not i["is_mine"]]
+
+    return {
+        "mine": mine,
+        "partner": partner_items,
+        "watch": watch,
+        "dreams": dreams,
+        "counts": {
+            "gifts": sum(1 for i in gifts if not i["is_completed"]),
+            "watch": sum(1 for i in watch if not i["is_completed"]),
+            "dreams": sum(1 for i in dreams if not i["is_completed"]),
+        },
+    }
 
 
 @router.post("/upload-image")
@@ -166,6 +205,7 @@ async def create_wishlist_item(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    category = _normalize_category(body.category)
     curr = body.currency.upper().strip() if body.currency else couple.currency
     if curr not in VALID_CURRENCIES:
         curr = couple.currency
@@ -173,18 +213,20 @@ async def create_wishlist_item(
     item = WishlistItem(
         couple_id=couple.id,
         owner_user_id=current_user.id,
+        category=category,
         title=body.title.strip()[:160],
-        price=body.price,
-        currency=curr,
+        price=body.price if category == "gifts" else None,
+        currency=curr if category == "gifts" else None,
         link=_sanitize_url(body.link),
         image_url=_sanitize_url(body.image_url),
-        note=body.note.strip()[:300] if body.note else None,
+        note=body.note.strip()[:600] if body.note else None,
         priority="high" if body.priority == "high" else "normal",
     )
     db.add(item)
     await db.commit()
     await db.refresh(item)
-    return {"item": _serialize_wish(item, current_user, couple)}
+    members_map = {current_user.id: serialize_user(current_user)}
+    return {"item": _serialize_wish(item, current_user, couple, members_map)}
 
 
 @router.patch("/{item_id}")
@@ -203,39 +245,49 @@ async def update_wishlist_item(
     )
     item = res.scalar_one_or_none()
     if item is None:
-        raise HTTPException(status_code=404, detail="Желание не найдено")
+        raise HTTPException(status_code=404, detail="Запись не найдена")
 
-    # Partner can only toggle is_gifted; owner can edit all fields
-    if item.owner_user_id != current_user.id:
-        if body.is_gifted is not None:
-            item.is_gifted = body.is_gifted
+    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
+    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+
+    category = _normalize_category(item.category)
+    completed_val = body.is_completed if body.is_completed is not None else body.is_gifted
+
+    # For gifts & dreams: partner can toggle completion (gifted/fulfilled), owner edits details.
+    # For shared watch list: either partner can edit or mark watched.
+    if item.owner_user_id != current_user.id and category != "watch":
+        if completed_val is not None:
+            item.is_gifted = completed_val
             await db.commit()
             await db.refresh(item)
-            return {"item": _serialize_wish(item, current_user, couple)}
-        raise HTTPException(status_code=403, detail="Редактировать можно только свои желания")
+            return {"item": _serialize_wish(item, current_user, couple, members_map)}
+        raise HTTPException(status_code=403, detail="Редактировать можно только свои записи")
 
+    if body.category is not None:
+        item.category = _normalize_category(body.category)
     if body.title is not None and body.title.strip():
         item.title = body.title.strip()[:160]
-    if body.clear_price:
-        item.price = None
-    elif body.price is not None:
-        item.price = body.price
-    if body.currency is not None and body.currency.upper() in VALID_CURRENCIES:
-        item.currency = body.currency.upper()
+    if item.category == "gifts":
+        if body.clear_price:
+            item.price = None
+        elif body.price is not None:
+            item.price = body.price
+        if body.currency is not None and body.currency.upper() in VALID_CURRENCIES:
+            item.currency = body.currency.upper()
     if body.link is not None:
         item.link = _sanitize_url(body.link)
     if body.image_url is not None:
         item.image_url = _sanitize_url(body.image_url)
     if body.note is not None:
-        item.note = body.note.strip()[:300] or None
+        item.note = body.note.strip()[:600] or None
     if body.priority in {"normal", "high"}:
         item.priority = body.priority
-    if body.is_gifted is not None:
-        item.is_gifted = body.is_gifted
+    if completed_val is not None:
+        item.is_gifted = completed_val
 
     await db.commit()
     await db.refresh(item)
-    return {"item": _serialize_wish(item, current_user, couple)}
+    return {"item": _serialize_wish(item, current_user, couple, members_map)}
 
 
 @router.post("/{item_id}/reserve")
@@ -255,13 +307,18 @@ async def reserve_wishlist_item(
     item = res.scalar_one_or_none()
     if item is None:
         raise HTTPException(status_code=404, detail="Желание не найдено")
+    if _normalize_category(item.category) != "gifts":
+        raise HTTPException(status_code=400, detail="Секретная бронь доступна только в категории «Подарки»")
     if item.owner_user_id == current_user.id:
         raise HTTPException(status_code=400, detail="Нельзя бронировать собственное желание")
 
     item.reserved_by_user_id = current_user.id if body.reserved else None
     await db.commit()
     await db.refresh(item)
-    return {"item": _serialize_wish(item, current_user, couple)}
+
+    members_res = await db.execute(select(User).where(User.couple_id == couple.id))
+    members_map = {u.id: serialize_user(u) for u in members_res.scalars().all()}
+    return {"item": _serialize_wish(item, current_user, couple, members_map)}
 
 
 @router.delete("/{item_id}")
@@ -279,9 +336,10 @@ async def delete_wishlist_item(
     )
     item = res.scalar_one_or_none()
     if item is None:
-        raise HTTPException(status_code=404, detail="Желание не найдено")
-    if item.owner_user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Удалить можно только своё желание")
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    category = _normalize_category(item.category)
+    if item.owner_user_id != current_user.id and category != "watch":
+        raise HTTPException(status_code=403, detail="Удалить можно только свою запись")
 
     await db.delete(item)
     await db.commit()
