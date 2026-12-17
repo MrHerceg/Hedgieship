@@ -1,0 +1,107 @@
+"""Weekly couple check-in endpoints (10 questions, mutual unlock, chart data)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.common import require_couple
+from app.auth import get_current_user
+from app.config import settings
+from app.database import get_db
+from app.models import User, WeeklyCheckin
+from app.services.checkin_logic import (
+    build_checkins_overview,
+    format_week_range,
+    get_week_start,
+    validate_answers,
+)
+from app.services.notifier import send_telegram_message
+
+router = APIRouter(prefix="/checkins", tags=["checkins"])
+
+
+class SubmitCheckinRequest(BaseModel):
+    answers: dict[str, int]
+    note: str | None = Field(default=None, max_length=400)
+
+
+@router.get("")
+async def get_checkins(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    return await build_checkins_overview(db, couple, current_user)
+
+
+@router.post("/current")
+async def submit_current_week_checkin(
+    body: SubmitCheckinRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    try:
+        cleaned_answers, avg_score = validate_answers(body.answers)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    today = settings.today_local()
+    ws = get_week_start(today)
+
+    existing_res = await db.execute(
+        select(WeeklyCheckin).where(
+            WeeklyCheckin.couple_id == couple.id,
+            WeeklyCheckin.user_id == current_user.id,
+            WeeklyCheckin.week_start == ws,
+        )
+    )
+    entry = existing_res.scalar_one_or_none()
+    is_first_submission = entry is None
+    cleaned_note = body.note.strip()[:400] if body.note else None
+
+    if entry is None:
+        entry = WeeklyCheckin(
+            couple_id=couple.id,
+            user_id=current_user.id,
+            week_start=ws,
+            answers_json=json.dumps(cleaned_answers, ensure_ascii=False),
+            avg_score=avg_score,
+            note=cleaned_note,
+        )
+        db.add(entry)
+    else:
+        entry.answers_json = json.dumps(cleaned_answers, ensure_ascii=False)
+        entry.avg_score = avg_score
+        entry.note = cleaned_note
+
+    await db.commit()
+
+    overview = await build_checkins_overview(db, couple, current_user)
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+
+    if partner is not None and is_first_submission:
+        week_lbl = format_week_range(ws)
+        if overview["current_week"]["both_completed"]:
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                f"{current_user.display_name} тоже прошёл(а) еженедельный опрос ({week_lbl}). "
+                "Ответы обоих партнёров открыты — заходите посмотреть сравнение и графики.",
+            )
+        else:
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                f"{current_user.display_name} прошёл(а) еженедельный опрос пары ({week_lbl}). "
+                "Ответьте на 10 вопросов, чтобы открыть ответы друг друга.",
+            )
+
+    return overview

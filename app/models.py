@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -228,4 +229,45 @@ class WishlistItem(Base):
     )
     is_gifted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class WeeklyCheckin(Base):
+    __tablename__ = "weekly_checkins"
+    __table_args__ = (
+        UniqueConstraint("couple_id", "user_id", "week_start", name="uq_checkin_couple_user_week"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    week_start: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    answers_json: Mapped[str] = mapped_column(String(1024), nullable=False)
+    avg_score: Mapped[Decimal] = mapped_column(Numeric(4, 2), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class NotificationBatch(Base):
+    __tablename__ = "notification_batches"
+    __table_args__ = (
+        UniqueConstraint("couple_id", "actor_user_id", "kind", name="uq_notify_batch_actor_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    actor_user_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    recipient_telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)  # shopping | todos
+    telegram_message_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    items_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 

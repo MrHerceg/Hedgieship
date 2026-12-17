@@ -21,6 +21,7 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import Couple, DailyMood, ImportantDate, User
+from app.services.checkin_logic import get_current_week_brief
 from app.services.pet_logic import serialize_pet_state
 
 router = APIRouter(tags=["me"])
@@ -111,6 +112,7 @@ async def get_bootstrap(
         )
     serialized_dates.sort(key=lambda d: d["_sort"])
     upcoming = [{k: v for k, v in d.items() if k != "_sort"} for d in serialized_dates[:3]]
+    checkin_brief = await get_current_week_brief(db, couple, current_user)
 
     return {
         "user": user_data,
@@ -118,6 +120,7 @@ async def get_bootstrap(
         "pet": pet_data,
         "moods": moods_data,
         "upcoming_dates": upcoming,
+        "checkin_brief": checkin_brief,
         "bot_username": settings.bot_username,
     }
 
