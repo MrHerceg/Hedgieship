@@ -40,7 +40,8 @@
 
   window.HedgeAPI = {
     tg,
-    getMe: () => request("GET", "/me"),
+    getMe: (spaceId) =>
+      request("GET", spaceId ? `/me?space_id=${encodeURIComponent(spaceId)}` : "/me"),
     setTheme: (theme) => request("PATCH", "/me/theme", { theme }),
 
     getSpaces: () => request("GET", "/couple/spaces"),
@@ -76,6 +77,11 @@
     addTodo: (payload) => request("POST", "/home/todos", payload),
     updateTodo: (id, payload) => request("PATCH", `/home/todos/${id}`, payload),
     deleteTodo: (id) => request("DELETE", `/home/todos/${id}`),
+
+    addCraving: (payload) => request("POST", "/home/cravings", payload),
+    updateCraving: (id, payload) => request("PATCH", `/home/cravings/${id}`, payload),
+    deleteCraving: (id) => request("DELETE", `/home/cravings/${id}`),
+    clearFulfilledCravings: () => request("POST", "/home/cravings/clear-fulfilled"),
 
     getWishlist: () => request("GET", "/wishlist"),
     uploadWishImage: (dataUrl) => request("POST", "/wishlist/upload-image", { data_url: dataUrl }),

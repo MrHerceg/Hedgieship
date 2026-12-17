@@ -74,10 +74,29 @@
   const DEFAULT_TAGS_FALLBACK = {
     shopping: ["Срочно", "На ужин", "По акции", "Для дома", "Вкусное"],
     todos: ["Дом", "Срочно", "Выходные", "Вместе", "Покупки"],
+    cravings: ["Прямо сейчас", "Вкусняшка", "Уют", "Прогулка", "Забота"],
     places: ["Кафе", "Прогулка", "Кино", "Романтика", "Природа", "Море", "Горы", "Уикенд"],
     wishlist: ["День рождения", "Праздник", "Для уюта", "Техника", "Одежда", "Мечта"],
     dates: ["Годовщина", "День рождения", "Поездка", "Праздник", "Важное"],
   };
+
+  const QUICK_CRAVINGS_COUPLE = [
+    "Хочу обнимашек",
+    "Хочу сладкого",
+    "Хочу сок",
+    "Хочу погулять",
+    "Хочу чай / кофе",
+    "Хочу массаж",
+  ];
+
+  const QUICK_CRAVINGS_FRIEND = [
+    "Хочу кофе / чай",
+    "Хочу погулять",
+    "Хочу вкусно поесть",
+    "Хочу сладкого",
+    "Хочу поболтать",
+    "Хочу поиграть",
+  ];
 
   const state = {
     user: null,
@@ -344,6 +363,110 @@
     }
   }
 
+  function getThemePrimaryColor(themeId) {
+    const found = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    return found.colors[0];
+  }
+
+  function getPetBlinkUrl(imageUrl) {
+    if (!imageUrl || !imageUrl.endsWith(".webp")) return "";
+    if (imageUrl.includes("hedgehog_adult.webp")) return "";
+    return imageUrl.replace(/\.webp$/, "_blink.webp");
+  }
+
+  function renderSceneEffectsHtml(sceneId) {
+    if (!sceneId || sceneId === "none") return "";
+
+    if (sceneId === "cozy_room") {
+      return `
+        <div class="scene-fx-layer scene-fx-cozy-room" aria-hidden="true">
+          <span class="scene-curtain-veil" style="left:3.5%;top:3%;width:12.5%;height:58%;--dur:5.4s;--delay:0s;"></span>
+          <span class="scene-curtain-veil curtain-right" style="left:25.5%;top:8%;width:11%;height:52%;--dur:5.9s;--delay:-1.7s;"></span>
+          <span class="scene-curtain-veil curtain-draft" style="left:11%;top:10%;width:22%;height:42%;--dur:6.2s;--delay:-0.9s;"></span>
+          <span class="scene-sunbeam" style="left:8%;top:14%;width:30%;height:86%;--ang-a:-27deg;--ang-b:-21deg;--dur:8.6s;--delay:0s;"></span>
+          <span class="scene-sunbeam" style="left:20%;top:18%;width:22%;height:78%;--ang-a:-24deg;--ang-b:-18deg;--dur:9.4s;--delay:-3.2s;"></span>
+          <span class="scene-sun-mote" style="left:16%;top:38%;--sz:5px;--dur:6.8s;--delay:0s;"></span>
+          <span class="scene-sun-mote" style="left:26%;top:52%;--sz:4px;--dur:7.5s;--delay:-2.1s;"></span>
+          <span class="scene-sun-mote" style="left:34%;top:44%;--sz:6px;--dur:8.2s;--delay:-4.3s;"></span>
+          <span class="scene-sun-mote" style="left:22%;top:64%;--sz:4px;--dur:6.4s;--delay:-1.2s;"></span>
+          <span class="scene-sun-mote" style="left:41%;top:58%;--sz:5px;--dur:7.9s;--delay:-3.6s;"></span>
+        </div>`;
+    }
+
+    if (sceneId === "cafe_window") {
+      return `
+        <div class="scene-fx-layer scene-fx-cafe-window" aria-hidden="true">
+          <span class="scene-curtain-veil" style="left:6.5%;top:0%;width:15%;height:55%;--dur:5.2s;--delay:0s;"></span>
+          <span class="scene-curtain-veil curtain-right" style="left:46%;top:2%;width:14%;height:54%;--dur:5.8s;--delay:-1.4s;"></span>
+          <span class="scene-curtain-veil curtain-draft" style="left:17%;top:6%;width:33%;height:44%;--dur:6.4s;--delay:-2.2s;"></span>
+          <span class="scene-sunbeam" style="left:15%;top:8%;width:34%;height:92%;--ang-a:-24deg;--ang-b:-18deg;--dur:8.8s;--delay:0s;"></span>
+          <span class="scene-sunbeam" style="left:33%;top:12%;width:24%;height:84%;--ang-a:-21deg;--ang-b:-15deg;--dur:9.6s;--delay:-3.5s;"></span>
+          <span class="scene-sun-mote" style="left:22%;top:32%;--sz:5px;--dur:6.6s;--delay:-0.5s;"></span>
+          <span class="scene-sun-mote" style="left:36%;top:42%;--sz:6px;--dur:7.8s;--delay:-2.4s;"></span>
+          <span class="scene-sun-mote" style="left:48%;top:50%;--sz:4px;--dur:6.9s;--delay:-4.1s;"></span>
+          <span class="scene-sun-mote" style="left:29%;top:58%;--sz:5px;--dur:7.4s;--delay:-1.6s;"></span>
+          <span class="scene-sun-mote" style="left:56%;top:62%;--sz:4px;--dur:8.1s;--delay:-3.1s;"></span>
+        </div>`;
+    }
+
+    if (sceneId === "meadow") {
+      const tuftSvgLeft = `<svg width="84" height="62" viewBox="0 0 84 62" fill="none"><path d="M12 62 C10 42 16 24 22 10" stroke="#6f9c68" stroke-width="2.4" stroke-linecap="round"/><path d="M24 62 C26 44 33 30 41 16" stroke="#7da870" stroke-width="2.2" stroke-linecap="round"/><path d="M38 62 C41 47 48 36 56 26" stroke="#85b077" stroke-width="2" stroke-linecap="round"/><path d="M6 62 C7 48 11 36 14 26" stroke="#689262" stroke-width="2" stroke-linecap="round"/><circle cx="22" cy="10" r="4.2" fill="#f7b7c8"/><circle cx="22" cy="10" r="1.6" fill="#f6dc7a"/><circle cx="41" cy="16" r="3.6" fill="#fbe08a"/><circle cx="56" cy="26" r="3.2" fill="#b7d8f7"/></svg>`;
+      const tuftSvgRight = `<svg width="88" height="64" viewBox="0 0 88 64" fill="none"><path d="M74 64 C76 44 70 25 63 11" stroke="#6e9a66" stroke-width="2.4" stroke-linecap="round"/><path d="M58 64 C56 46 49 32 42 18" stroke="#7ea972" stroke-width="2.2" stroke-linecap="round"/><path d="M44 64 C41 49 34 38 28 28" stroke="#8ab57b" stroke-width="2" stroke-linecap="round"/><path d="M82 64 C80 48 77 36 74 26" stroke="#679160" stroke-width="2" stroke-linecap="round"/><circle cx="63" cy="11" r="4.4" fill="#fbe08a"/><circle cx="63" cy="11" r="1.6" fill="#d99a54"/><circle cx="42" cy="18" r="3.8" fill="#f6b2c6"/><circle cx="28" cy="28" r="3.2" fill="#c0daf8"/></svg>`;
+      return `
+        <div class="scene-fx-layer scene-fx-meadow" aria-hidden="true">
+          <span class="scene-breeze-wisp" style="left:6%;top:36%;width:68px;--dur:6.2s;--delay:0s;"></span>
+          <span class="scene-breeze-wisp" style="left:28%;top:50%;width:82px;--dur:7.4s;--delay:-2.6s;"></span>
+          <span class="scene-breeze-wisp" style="left:16%;top:64%;width:60px;--dur:5.8s;--delay:-4.1s;"></span>
+          <span class="scene-meadow-petal" style="left:4%;top:42%;--sz:7px;--h:5px;--col:rgba(255,214,226,0.92);--dur:7.4s;--delay:0s;"></span>
+          <span class="scene-meadow-petal" style="left:14%;top:56%;--sz:5px;--h:5px;--col:rgba(255,255,255,0.90);--dur:6.6s;--delay:-1.8s;"></span>
+          <span class="scene-meadow-petal" style="left:8%;top:68%;--sz:7px;--h:4px;--col:rgba(255,234,158,0.92);--dur:8.1s;--delay:-3.5s;"></span>
+          <span class="scene-meadow-petal" style="left:24%;top:34%;--sz:6px;--h:4px;--col:rgba(255,222,232,0.88);--dur:7.8s;--delay:-4.9s;"></span>
+          <span class="scene-meadow-petal" style="left:32%;top:60%;--sz:5px;--h:5px;--col:rgba(255,255,255,0.86);--dur:6.9s;--delay:-2.9s;"></span>
+          <span class="scene-meadow-tuft" style="left:-4px;--rot-a:-5deg;--rot-b:7deg;--dur:3.4s;--delay:0s;">${tuftSvgLeft}</span>
+          <span class="scene-meadow-tuft" style="left:16%;opacity:0.78;--rot-a:-4deg;--rot-b:6deg;--dur:3.9s;--delay:-1.3s;">${tuftSvgLeft}</span>
+          <span class="scene-meadow-tuft" style="right:-4px;--rot-a:-6deg;--rot-b:5deg;--dur:3.6s;--delay:-0.7s;">${tuftSvgRight}</span>
+          <span class="scene-meadow-tuft" style="right:15%;opacity:0.78;--rot-a:-5deg;--rot-b:6deg;--dur:4.1s;--delay:-2.1s;">${tuftSvgRight}</span>
+        </div>`;
+    }
+
+    if (sceneId === "evening_terrace") {
+      const bulbs = [
+        { x: 9, y: 14, dur: "2.3s", delay: "0s", sz: "20px" },
+        { x: 16, y: 15, dur: "3.1s", delay: "-0.8s", sz: "22px" },
+        { x: 25, y: 16, dur: "2.6s", delay: "-1.4s", sz: "22px" },
+        { x: 34, y: 11, dur: "3.4s", delay: "-0.4s", sz: "24px" },
+        { x: 41, y: 15, dur: "2.2s", delay: "-1.9s", sz: "22px" },
+        { x: 46, y: 16, dur: "2.9s", delay: "-0.6s", sz: "24px" },
+        { x: 50, y: 17, dur: "3.3s", delay: "-2.2s", sz: "24px" },
+        { x: 55, y: 16, dur: "2.5s", delay: "-1.1s", sz: "22px" },
+        { x: 65, y: 11, dur: "3.0s", delay: "-0.3s", sz: "24px" },
+        { x: 73, y: 16, dur: "2.4s", delay: "-1.7s", sz: "22px" },
+        { x: 82, y: 16, dur: "3.2s", delay: "-0.9s", sz: "22px" },
+        { x: 91, y: 14, dur: "2.7s", delay: "-2.0s", sz: "20px" },
+      ];
+      return `
+        <div class="scene-fx-layer scene-fx-evening-terrace" aria-hidden="true">
+          ${bulbs
+            .map(
+              (b) =>
+                `<span class="scene-bulb-glow" style="left:${b.x}%;top:${b.y}%;--sz:${b.sz};--dur:${b.dur};--delay:${b.delay};"></span>`
+            )
+            .join("")}
+          <span class="scene-sky-star" style="left:31%;top:24%;--dur:2.9s;--delay:-0.4s;"></span>
+          <span class="scene-sky-star" style="left:65%;top:18%;--dur:3.5s;--delay:-1.6s;"></span>
+          <span class="scene-sky-star" style="left:43%;top:22%;--dur:3.1s;--delay:-2.3s;"></span>
+          <span class="scene-terrace-leaf" style="left:6%;top:28%;--sz:8px;--h:5px;--col:rgba(156,204,142,0.92);--dx1:16px;--dx2:-6px;--dx3:12px;--dur:6.4s;--delay:0s;"></span>
+          <span class="scene-terrace-leaf" style="left:11%;top:35%;--sz:7px;--h:5px;--col:rgba(246,188,202,0.92);--dx1:12px;--dx2:24px;--dx3:8px;--dur:7.2s;--delay:-2.4s;"></span>
+          <span class="scene-terrace-leaf" style="left:8%;top:24%;--sz:6px;--h:4px;--col:rgba(174,216,158,0.88);--dx1:18px;--dx2:4px;--dx3:20px;--dur:6.9s;--delay:-4.3s;"></span>
+          <span class="scene-terrace-leaf" style="left:90%;top:27%;--sz:8px;--h:5px;--col:rgba(156,204,142,0.92);--dx1:-16px;--dx2:6px;--dx3:-14px;--dur:6.6s;--delay:-1.1s;"></span>
+          <span class="scene-terrace-leaf" style="left:86%;top:34%;--sz:7px;--h:5px;--col:rgba(246,192,208,0.92);--dx1:-12px;--dx2:-22px;--dx3:-6px;--dur:7.5s;--delay:-3.6s;"></span>
+          <span class="scene-terrace-leaf" style="left:93%;top:24%;--sz:6px;--h:4px;--col:rgba(176,216,162,0.88);--dx1:-18px;--dx2:-4px;--dx3:-16px;--dur:6.8s;--delay:-5.1s;"></span>
+        </div>`;
+    }
+
+    return "";
+  }
+
   async function switchToSpace(coupleId) {
     if (!coupleId || (state.couple && state.couple.id === coupleId)) {
       dismissSheetAnimated();
@@ -356,6 +479,14 @@
       state.couple = res.couple;
       state.pet = res.pet;
       state.spaces = res.spaces || state.spaces;
+      if (state.couple && state.couple.theme) {
+        applyTheme(state.couple.theme);
+      }
+      if (state.couple && state.couple.space_type === "friend") {
+        if (state.activeTab === "checkins") state.activeTab = "us";
+        if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+        if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+      }
       closeSheet();
       updateHeader();
       await loadBootstrap();
@@ -557,6 +688,7 @@
                 </span>
                 <span class="space-list-info">
                   <span class="space-list-top">
+                    <span class="space-theme-dot" style="background:${getThemePrimaryColor(sp.theme)};" aria-hidden="true"></span>
                     <span class="space-list-name">${esc(sp.name)}</span>
                     ${renderSpaceTypeBadge(sp.space_type, true)}
                   </span>
@@ -1201,9 +1333,22 @@
         ${count > 1 ? `<span class="header-space-count">${count}</span>` : ""}
         <span class="header-space-chevron">${ICONS.chevronDown}</span>
       </span>`;
+
+    // Adapt bottom-nav "Дом" -> "Дела" when active space is a friend space
+    const homeNavBtn = document.querySelector('.bottom-nav .nav-item[data-tab="home"]');
+    if (homeNavBtn) {
+      const isFriend = state.couple.space_type === "friend";
+      const iconEl = homeNavBtn.querySelector(".nav-icon");
+      const lblEl = homeNavBtn.querySelector(".nav-label");
+      if (iconEl) iconEl.innerHTML = isFriend ? ICONS.checklist : ICONS.home;
+      if (lblEl) lblEl.textContent = isFriend ? "Дела" : "Дом";
+    }
   }
 
   async function switchTab(tab) {
+    if (tab === "checkins" && state.couple && state.couple.space_type === "friend") {
+      tab = "us";
+    }
     // Re-tapping the already active tab smoothly scrolls to top without wiping or flickering DOM
     if (tab === state.activeTab && state.renderedTabKey === tab) {
       haptic("select");
@@ -1242,9 +1387,9 @@
   // =========================================================================
   // Data Loading
   // =========================================================================
-  async function loadBootstrap() {
+  async function loadBootstrap(requestedSpaceId) {
     try {
-      const data = await API.getMe();
+      const data = await API.getMe(requestedSpaceId || null);
       state.user = data.user;
       state.couple = data.couple;
       state.spaces = data.spaces || [];
@@ -1257,8 +1402,14 @@
       state.botUsername = data.bot_username || state.botUsername;
       state.dataSig.us = computeUsDataSig(data);
 
-      if (state.user && state.user.theme) {
-        applyTheme(state.user.theme);
+      const activeTheme =
+        (state.couple && state.couple.theme) || (state.user && state.user.theme) || "pearl_rose";
+      applyTheme(activeTheme);
+
+      if (state.couple && state.couple.space_type === "friend") {
+        if (state.activeTab === "checkins") state.activeTab = "us";
+        if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+        if (state.wishCategory === "dreams") state.wishCategory = "gifts";
       }
 
       updateHeader();
@@ -1336,6 +1487,9 @@
       if (data.tags_map) state.tagsMap = data.tags_map;
       state.dataSig.us = nextSig;
 
+      if (state.couple && state.couple.theme) {
+        applyTheme(state.couple.theme);
+      }
       if (prevSpacesSig !== nextSpacesSig) {
         updateHeader();
       }
@@ -1577,12 +1731,21 @@
     const partnerMood = state.moods ? state.moods.partner_mood : null;
 
     const isFriend = couple.space_type === "friend";
-    const daysTileHtml =
-      couple.days_together !== null
+    const openCravingsCount = Number((couple.stats && couple.stats.open_cravings_count) || 0);
+    const homeStatsCount = isFriend
+      ? couple.stats.open_todos_count
+      : couple.stats.open_todos_count + couple.stats.open_shopping_count + openCravingsCount;
+    const firstTileHtml = isFriend
+      ? `
+          <button type="button" class="stat-tile" id="tile-cravings">
+            <span class="stat-tile-value">${openCravingsCount}</span>
+            <span class="stat-tile-label">Желаний</span>
+          </button>`
+      : couple.days_together !== null
         ? `
           <button type="button" class="stat-tile" id="tile-start-date">
             <span class="stat-tile-value">${couple.days_together}</span>
-            <span class="stat-tile-label">${daysWord(couple.days_together)} ${isFriend ? "дружбы" : "вместе"}</span>
+            <span class="stat-tile-label">${daysWord(couple.days_together)} вместе</span>
           </button>`
         : `
           <button type="button" class="stat-tile dashed" id="tile-start-date">
@@ -1716,14 +1879,14 @@
             ${renderSpaceTypeBadge(couple.space_type)}
           </div>
           <div class="couple-stats-grid">
-            ${daysTileHtml}
+            ${firstTileHtml}
             <button type="button" class="stat-tile" id="tile-wishes">
               <span class="stat-tile-value">${couple.stats.wishes_count}</span>
-              <span class="stat-tile-label">Желаний</span>
+              <span class="stat-tile-label">${isFriend ? "Вишлист" : "Желаний"}</span>
             </button>
             <button type="button" class="stat-tile" id="tile-todos">
-              <span class="stat-tile-value">${couple.stats.open_todos_count + couple.stats.open_shopping_count}</span>
-              <span class="stat-tile-label">Для дома</span>
+              <span class="stat-tile-value">${homeStatsCount}</span>
+              <span class="stat-tile-label">${isFriend ? "Дела" : "Для дома"}</span>
             </button>
           </div>
         </div>
@@ -1752,6 +1915,7 @@
 
           <div class="pet-stage ${sceneImgUrl ? "has-scene" : ""}" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
             ${sceneImgUrl ? `<img src="${esc(sceneImgUrl)}" alt="" class="pet-stage-scene-bg" />` : ""}
+            ${sceneImgUrl ? renderSceneEffectsHtml(pet.scene) : ""}
             <div class="pet-stage-top">
               <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
                 <span class="status-dot"></span>
@@ -1765,12 +1929,21 @@
 
             <div class="pet-avatar-zone">
               <div class="pet-shadow-oval"></div>
-              <img
-                src="${esc(pet.image_url)}"
-                alt="${esc(pet.name)}"
-                id="pet-sprite-img"
-                class="pet-sprite"
-              />
+              <div class="pet-float-rig">
+                <div class="pet-tap-rig" id="pet-tap-rig">
+                  <img
+                    src="${esc(pet.image_url)}"
+                    alt="${esc(pet.name)}"
+                    id="pet-sprite-img"
+                    class="pet-sprite"
+                  />
+                  ${
+                    getPetBlinkUrl(pet.image_url)
+                      ? `<img src="${esc(getPetBlinkUrl(pet.image_url))}" alt="" id="pet-blink-img" class="pet-blink-layer" aria-hidden="true" />`
+                      : ""
+                  }
+                </div>
+              </div>
             </div>
 
             <div class="tap-meter-pill">
@@ -1834,7 +2007,7 @@
         </div>
 
         ${
-          state.checkinBrief
+          !isFriend && state.checkinBrief
             ? `
               <div class="card checkin-banner-card">
                 <div class="checkin-banner-left">
@@ -1876,9 +2049,20 @@
 
     // Event bindings for Us view
     document.getElementById("btn-edit-couple-inline").addEventListener("click", openSettingsSheet);
-    document.getElementById("tile-start-date").addEventListener("click", openSettingsSheet);
+    const startTile = document.getElementById("tile-start-date");
+    if (startTile) startTile.addEventListener("click", openSettingsSheet);
+    const cravingsTile = document.getElementById("tile-cravings");
+    if (cravingsTile) {
+      cravingsTile.addEventListener("click", () => {
+        state.homeSubTab = "cravings";
+        switchTab("home");
+      });
+    }
     document.getElementById("tile-wishes").addEventListener("click", () => switchTab("wishlist"));
-    document.getElementById("tile-todos").addEventListener("click", () => switchTab("home"));
+    document.getElementById("tile-todos").addEventListener("click", () => {
+      if (isFriend) state.homeSubTab = "todos";
+      switchTab("home");
+    });
 
     const copyBtn = document.getElementById("btn-copy-code");
     if (copyBtn) copyBtn.addEventListener("click", () => copyText(couple.invite_code, "Код приглашения скопирован"));
@@ -1952,6 +2136,7 @@
   // Pet Tapping Engine (Smooth 60fps Optimistic UI + Batched Server Sync)
   // =========================================================================
   let lastFedReminderAt = 0;
+  let petBounceResetTimer = null;
 
   function handlePetTap(ev) {
     if (ev.target.closest("#btn-switch-pet")) return;
@@ -1960,17 +2145,23 @@
 
     const stage = document.getElementById("pet-tap-stage");
     const fxLayer = document.getElementById("tap-fx-layer");
-    const sprite = document.getElementById("pet-sprite-img");
+    const tapRig = document.getElementById("pet-tap-rig");
 
     // Calculate tap position relative to stage
     const rect = stage.getBoundingClientRect();
     const x = ev.clientX ? ev.clientX - rect.left : rect.width / 2;
     const y = ev.clientY ? ev.clientY - rect.top : rect.height / 2;
 
-    // Bounce animation
-    sprite.classList.remove("tapped");
-    void sprite.offsetWidth;
-    sprite.classList.add("tapped");
+    // Independent bounce animation on inner rig so continuous up/down breathing NEVER stops
+    if (tapRig) {
+      tapRig.classList.remove("tapped");
+      void tapRig.offsetWidth;
+      tapRig.classList.add("tapped");
+      clearTimeout(petBounceResetTimer);
+      petBounceResetTimer = setTimeout(() => {
+        if (tapRig) tapRig.classList.remove("tapped");
+      }, 310);
+    }
 
     // Spawn ripple + pastel SVG heart/sparkle particle
     spawnTapFX(fxLayer, x, y, pet.my_taps < pet.taps_target_per_partner);
@@ -2119,6 +2310,12 @@
     const sprite = document.getElementById("pet-sprite-img");
     if (sprite && sprite.getAttribute("src") !== pet.image_url) {
       sprite.setAttribute("src", pet.image_url);
+      const blinkEl = document.getElementById("pet-blink-img");
+      const nextBlink = getPetBlinkUrl(pet.image_url);
+      if (blinkEl) {
+        if (nextBlink) blinkEl.setAttribute("src", nextBlink);
+        else blinkEl.remove();
+      }
     }
 
     const xpPct = Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100));
@@ -2562,7 +2759,15 @@
 
         <div class="scene-preview-stage">
           <img src="${esc(sceneObj.image_url)}" alt="${esc(sceneObj.label)}" class="scene-preview-bg" />
-          <img src="${esc(pet.image_url)}" alt="${esc(pet.name)}" class="scene-preview-pet" />
+          ${renderSceneEffectsHtml(sceneObj.id)}
+          <div class="scene-preview-pet-rig">
+            <img src="${esc(pet.image_url)}" alt="${esc(pet.name)}" class="scene-preview-pet" />
+            ${
+              getPetBlinkUrl(pet.image_url)
+                ? `<img src="${esc(getPetBlinkUrl(pet.image_url))}" alt="" class="pet-blink-layer" aria-hidden="true" />`
+                : ""
+            }
+          </div>
         </div>
 
         <div class="scene-preview-features">
@@ -2613,16 +2818,20 @@
   }
 
   // =========================================================================
-  // 3. Home Tab (Shopping List & Shared To-Do List)
+  // 3. Home / Todos Tab (Shopping List, Shared To-Do List & Quick Cravings)
   // =========================================================================
   function renderHomeView() {
+    const isFriend = Boolean(state.couple && state.couple.space_type === "friend");
+    if (isFriend && state.homeSubTab === "shopping") {
+      state.homeSubTab = "todos";
+    }
     const sub = state.homeSubTab;
     const data = state.homeData;
 
     let bodyHtml = `<div class="card empty-state"><p class="empty-state-desc">Загружаем списки...</p></div>`;
 
     if (data) {
-      if (sub === "shopping") {
+      if (sub === "shopping" && !isFriend) {
         const filtered = (data.shopping || []).filter((i) => i.list_type === state.shoppingFilter);
         const activeItems = filtered.filter((i) => !i.is_bought);
         const boughtItems = filtered.filter((i) => i.is_bought);
@@ -2696,6 +2905,71 @@
               : `${groupedHtml}${boughtHtml}`
           }
         `;
+      } else if (sub === "cravings") {
+        const cravings = data.cravings || [];
+        const activeCravings = cravings.filter((c) => !c.is_fulfilled);
+        const doneCravings = cravings.filter((c) => c.is_fulfilled);
+        const quickPresets = isFriend ? QUICK_CRAVINGS_FRIEND : QUICK_CRAVINGS_COUPLE;
+
+        bodyHtml = `
+          <form id="quick-craving-form" class="quick-add-form">
+            <input
+              id="quick-craving-input"
+              class="quick-add-input"
+              type="text"
+              placeholder="${isFriend ? "Хочу кофе, погулять, поиграть..." : "Хочу обнимашек, сок, сладкого, гулять..."}"
+              maxlength="200"
+              required
+            />
+            <button type="submit" class="quick-add-submit" aria-label="Добавить желание">${ICONS.plus}</button>
+          </form>
+
+          <div class="craving-quick-chips">
+            ${quickPresets
+              .map(
+                (label) => `
+                  <button type="button" class="craving-chip-btn" data-quick-craving="${esc(label)}">
+                    ${ICONS.plus}
+                    <span>${esc(label)}</span>
+                  </button>`
+              )
+              .join("")}
+          </div>
+
+          ${
+            cravings.length === 0
+              ? `
+                <div class="card empty-state">
+                  <div class="empty-state-icon">${ICONS.sparkles}</div>
+                  <h3 class="empty-state-title">Пока нет желаний</h3>
+                  <p class="empty-state-desc">
+                    ${isFriend ? "Пишите простые идеи на прямо сейчас: кофе, прогулка, перекус — друг сразу получит уведомление." : "Пишите маленькие желания на прямо сейчас: обнимашек, сок, сладкого или прогулку — партнёр сразу получит уведомление."}
+                  </p>
+                </div>`
+              : `
+                ${
+                  activeCravings.length > 0
+                    ? `<div class="category-group">
+                        <div class="category-label">Хочется сейчас (${activeCravings.length})</div>
+                        <div class="card list-card">${activeCravings.map((c) => renderCravingRow(c)).join("")}</div>
+                      </div>`
+                    : ""
+                }
+                ${
+                  doneCravings.length > 0
+                    ? `<div class="category-group" style="margin-top: 14px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px;">
+                          <span class="category-label" style="margin: 0;">Исполнено (${doneCravings.length})</span>
+                          <button type="button" class="btn btn-soft btn-sm" id="btn-clear-cravings" style="height: 28px; padding: 0 11px; font-size: 12px;">
+                            Очистить
+                          </button>
+                        </div>
+                        <div class="card list-card">${doneCravings.map((c) => renderCravingRow(c)).join("")}</div>
+                      </div>`
+                    : ""
+                }`
+          }
+        `;
       } else {
         const todos = data.todos || [];
         const openTodos = todos.filter((t) => !t.is_done);
@@ -2720,7 +2994,7 @@
                 <div class="card empty-state">
                   <div class="empty-state-icon">${ICONS.checklist}</div>
                   <h3 class="empty-state-title">Пока нет задач</h3>
-                  <p class="empty-state-desc">Записывайте общие дела, планы и поручения для вашей пары.</p>
+                  <p class="empty-state-desc">Записывайте общие дела, планы и поручения.</p>
                 </div>`
               : `
                 ${
@@ -2744,19 +3018,20 @@
       }
     }
 
-    els.main.innerHTML = `
-      <section class="${pageSectionClass("home")}">
-        <div class="section-heading">
-          <div>
-            <h1 class="page-title">Дом</h1>
-            <p class="page-subtitle">Общие покупки и дела вашей пары</p>
-          </div>
-          <button type="button" class="fab-add-btn" id="btn-home-add-sheet" aria-label="Добавить">
-            ${ICONS.plus}
-          </button>
-        </div>
-
+    const tabsHtml = isFriend
+      ? `
         <div class="segmented-control">
+          <button type="button" class="seg-btn ${sub === "todos" ? "active" : ""}" data-home-sub="todos">
+            ${ICONS.checklist}
+            <span>Дела</span>
+          </button>
+          <button type="button" class="seg-btn ${sub === "cravings" ? "active" : ""}" data-home-sub="cravings">
+            ${ICONS.sparkles}
+            <span>Желания</span>
+          </button>
+        </div>`
+      : `
+        <div class="segmented-control segmented-control-3">
           <button type="button" class="seg-btn ${sub === "shopping" ? "active" : ""}" data-home-sub="shopping">
             ${ICONS.cart}
             <span>Покупки</span>
@@ -2765,7 +3040,25 @@
             ${ICONS.checklist}
             <span>Дела</span>
           </button>
+          <button type="button" class="seg-btn ${sub === "cravings" ? "active" : ""}" data-home-sub="cravings">
+            ${ICONS.sparkles}
+            <span>Желания</span>
+          </button>
+        </div>`;
+
+    els.main.innerHTML = `
+      <section class="${pageSectionClass("home")}">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">${isFriend ? "Дела" : "Дом"}</h1>
+            <p class="page-subtitle">${isFriend ? "Общие дела и маленькие желания" : "Покупки, дела и маленькие желания"}</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-home-add-sheet" aria-label="Добавить">
+            ${ICONS.plus}
+          </button>
         </div>
+
+        ${tabsHtml}
 
         ${bodyHtml}
       </section>
@@ -2781,7 +3074,8 @@
     });
 
     document.getElementById("btn-home-add-sheet").addEventListener("click", () => {
-      if (state.homeSubTab === "shopping") openAddShoppingSheet();
+      if (state.homeSubTab === "shopping" && !isFriend) openAddShoppingSheet();
+      else if (state.homeSubTab === "cravings") openAddCravingSheet();
       else openAddTodoSheet();
     });
 
@@ -2842,6 +3136,87 @@
         }
       });
     }
+
+    const quickCraving = document.getElementById("quick-craving-form");
+    if (quickCraving) {
+      quickCraving.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const input = document.getElementById("quick-craving-input");
+        const title = input.value.trim();
+        if (!title) return;
+        input.value = "";
+        try {
+          await API.addCraving({ title });
+          haptic("notify", "success");
+          showToast("Желание добавлено", true);
+          await loadHomeData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    els.main.querySelectorAll("[data-quick-craving]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const title = btn.getAttribute("data-quick-craving");
+        if (!title) return;
+        btn.disabled = true;
+        try {
+          await API.addCraving({ title });
+          haptic("notify", "success");
+          showToast(`Добавлено: ${title}`, true);
+          await loadHomeData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    const clearCravings = document.getElementById("btn-clear-cravings");
+    if (clearCravings) {
+      clearCravings.addEventListener("click", async () => {
+        try {
+          await API.clearFulfilledCravings();
+          haptic("notify", "success");
+          showToast("Исполненные желания очищены");
+          await loadHomeData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    els.main.querySelectorAll("[data-toggle-craving]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-toggle-craving"));
+        const nextVal = btn.getAttribute("data-next") === "1";
+        haptic("select");
+        try {
+          await API.updateCraving(id, { is_fulfilled: nextVal });
+          await loadHomeData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    els.main.querySelectorAll("[data-del-craving]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.getAttribute("data-del-craving"));
+        try {
+          await API.deleteCraving(id);
+          await loadHomeData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
 
     els.main.querySelectorAll("[data-toggle-shop]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -3058,8 +3433,71 @@
     );
   }
 
+  function renderCravingRow(item) {
+    const tagsHtml = renderTagChipsHtml(item.tags);
+    const authorLabel = item.created_by ? item.created_by.display_name : "";
+    return `
+      <div class="check-row ${item.is_fulfilled ? "done" : ""}">
+        <button type="button" class="round-check ${item.is_fulfilled ? "checked" : ""}"
+                data-toggle-craving="${item.id}" data-next="${item.is_fulfilled ? "0" : "1"}" aria-label="Исполнить">
+          ${ICONS.check}
+        </button>
+        <div class="check-row-body">
+          <div class="check-row-title">${esc(item.title)}</div>
+          ${authorLabel ? `<div class="check-row-sub"><span>Хочет: ${esc(authorLabel)}</span></div>` : ""}
+          ${tagsHtml}
+        </div>
+        ${item.created_by ? renderAvatar(item.created_by, "mini-dot-avatar") : ""}
+        <button type="button" class="row-delete-btn" data-del-craving="${item.id}" aria-label="Удалить">
+          ${ICONS.trash}
+        </button>
+      </div>`;
+  }
+
+  function openAddCravingSheet() {
+    const isFriend = Boolean(state.couple && state.couple.space_type === "friend");
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Новое желание</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <form id="sheet-craving-form">
+          <div class="field">
+            <label class="field-label">Чего хочется прямо сейчас?</label>
+            <input name="title" class="field-input" type="text"
+                   placeholder="${isFriend ? "Например, Хочу кофе и погулять" : "Например, Хочу обнимашек или сладкого"}"
+                   required maxlength="200" />
+          </div>
+          ${renderTagPickerHtml("cravings", [])}
+          <button type="submit" class="btn btn-primary btn-block">Отправить желание</button>
+        </form>
+      `,
+      (panel) => {
+        const tagPicker = mountTagPicker(panel, "cravings", []);
+        panel.querySelector("#sheet-craving-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const fd = new FormData(ev.target);
+          try {
+            await API.addCraving({
+              title: fd.get("title"),
+              tags: tagPicker.getTags(),
+            });
+            haptic("notify", "success");
+            closeSheet();
+            showToast("Желание добавлено", true);
+            await loadHomeData();
+            refreshBootstrapQuietly();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
   // =========================================================================
-  // 3a. Places Tab (Dates & Meetings, Cities & Trips, Random Picker, Surprises)
+  // 3a. Places Tab (Dates & Meetings, Cities & Trips, Surprises)
   // =========================================================================
   function getFilteredPlacesList() {
     const data = state.placesData;
@@ -3121,10 +3559,21 @@
       ? `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" class="place-cover-photo" loading="lazy" />`
       : `<img src="${esc(item.placeholder_url)}" alt="${esc(item.title)}" class="place-placeholder-art" loading="lazy" />`;
 
+    const mediaTagsHtml =
+      !item.is_masked_surprise && Array.isArray(item.tags) && item.tags.length > 0
+        ? `
+          <div class="place-media-tags-row">
+            ${item.tags.map((t) => `<span class="place-media-tag">#${esc(t)}</span>`).join("")}
+          </div>`
+        : "";
+
     return `
       <div class="place-card-media ${isTrip ? "is-trip" : ""}" data-open-place="${item.id}">
         ${mediaInner}
-        <div class="place-media-badges-left">${kindBadge}</div>
+        <div class="place-media-badges-left">
+          ${kindBadge}
+          ${mediaTagsHtml}
+        </div>
         ${
           item.countdown_text && !item.is_visited
             ? `<span class="place-media-countdown ${esc(item.countdown_kind)}">${esc(item.countdown_text)}</span>`
@@ -3156,7 +3605,6 @@
     const remindChip = hasReminders
       ? `<span class="place-meta-chip bell-chip">${ICONS.bell}<span>Напоминания</span></span>`
       : "";
-    const tagsHtml = !item.is_masked_surprise ? renderTagChipsHtml(item.tags) : "";
 
     const authorAvatar = item.created_by_avatar_url
       ? `<span class="avatar-circle mini-dot-avatar"><img src="${esc(item.created_by_avatar_url)}" alt="${esc(item.created_by_name)}" /></span>`
@@ -3187,7 +3635,6 @@
               ? `<div class="place-meta-chips">${dateChip}${locChip}${budgetChip}${remindChip}</div>`
               : ""
           }
-          ${tagsHtml}
           ${item.description ? `<p class="place-card-desc">${esc(item.description)}</p>` : ""}
           <div class="place-card-footer">
             <span class="place-author">
@@ -3340,23 +3787,6 @@
           </button>
         </div>
 
-        <div class="places-hero-grid">
-          <button type="button" class="place-hero-card accent-card" id="btn-place-random">
-            <span class="place-hero-icon">${ICONS.dice}</span>
-            <div>
-              <div class="place-hero-title">Случайное место</div>
-              <div class="place-hero-sub">Довериться случаю</div>
-            </div>
-          </button>
-          <button type="button" class="place-hero-card surprise-card" id="btn-place-surprise">
-            <span class="place-hero-icon">${ICONS.eyeOff}</span>
-            <div>
-              <div class="place-hero-title">${isFriend ? "Встреча-сюрприз" : "Свидание-сюрприз"}</div>
-              <div class="place-hero-sub">Секрет до начала</div>
-            </div>
-          </button>
-        </div>
-
         <div class="segmented-control">
           <button type="button" class="seg-btn ${sec === "date" ? "active" : ""}" data-places-sec="date">
             ${ICONS.mapPin}
@@ -3410,16 +3840,6 @@
     document.getElementById("btn-places-add").addEventListener("click", () => {
       haptic("select");
       openPlaceFormSheet(null, state.placesSection, false);
-    });
-
-    document.getElementById("btn-place-random").addEventListener("click", () => {
-      haptic("impact", "medium");
-      openRandomPlaceSheet();
-    });
-
-    document.getElementById("btn-place-surprise").addEventListener("click", () => {
-      haptic("select");
-      openPlaceFormSheet(null, "date", true);
     });
 
     els.main.querySelectorAll("[data-places-sec]").forEach((btn) => {
@@ -3499,7 +3919,7 @@
 
         <h2 class="place-card-title" style="font-size: 21px; margin-bottom: 10px;">${esc(item.title)}</h2>
 
-        <div class="place-meta-chips" style="margin-bottom: 10px;">
+        <div class="place-meta-chips" style="margin-bottom: 12px;">
           ${
             item.date_label
               ? `<span class="place-meta-chip">${item.event_time ? ICONS.clock : ICONS.calendar}<span>${esc(item.date_label)}${item.event_time ? ` · ${esc(item.event_time)}` : ""}</span></span>`
@@ -3514,12 +3934,6 @@
               : ""
           }
         </div>
-
-        ${
-          !item.is_masked_surprise && Array.isArray(item.tags) && item.tags.length > 0
-            ? `<div style="margin-bottom: 12px;">${renderTagChipsHtml(item.tags)}</div>`
-            : ""
-        }
 
         ${item.description ? `<div class="place-detail-desc">${esc(item.description)}</div>` : ""}
 
@@ -5092,8 +5506,12 @@
 
   function renderWishlistView() {
     const couple = state.couple;
+    const isFriend = Boolean(couple && couple.space_type === "friend");
     const data = state.wishlistData;
-    const partnerName = couple && couple.partner ? couple.partner.display_name : "партнёр";
+    const partnerName = couple && couple.partner ? couple.partner.display_name : isFriend ? "друг" : "партнёр";
+    if (isFriend && state.wishCategory === "dreams") {
+      state.wishCategory = "gifts";
+    }
     const cat = state.wishCategory || "gifts";
     const meta = getWishCategoryMeta(cat);
 
@@ -5219,7 +5637,7 @@
           </button>
         </div>
 
-        <div class="segmented-control segmented-control-3">
+        <div class="segmented-control ${isFriend ? "" : "segmented-control-3"}">
           <button type="button" class="seg-btn ${cat === "gifts" ? "active" : ""}" data-wish-cat="gifts">
             ${ICONS.gift}
             <span>Подарки</span>
@@ -5228,10 +5646,15 @@
             ${ICONS.eye}
             <span>Посмотреть</span>
           </button>
-          <button type="button" class="seg-btn ${cat === "dreams" ? "active" : ""}" data-wish-cat="dreams">
-            ${ICONS.sparkles}
-            <span>Мечты</span>
-          </button>
+          ${
+            isFriend
+              ? ""
+              : `
+                <button type="button" class="seg-btn ${cat === "dreams" ? "active" : ""}" data-wish-cat="dreams">
+                  ${ICONS.sparkles}
+                  <span>Мечты</span>
+                </button>`
+          }
         </div>
 
         ${subControlsHtml}
@@ -5448,7 +5871,9 @@
 
   function openWishFormSheet(existing, forcedCategory) {
     const isEdit = Boolean(existing);
-    const activeCat = forcedCategory || (existing ? existing.category : state.wishCategory || "gifts");
+    const isFriend = Boolean(state.couple && state.couple.space_type === "friend");
+    let activeCat = forcedCategory || (existing ? existing.category : state.wishCategory || "gifts");
+    if (isFriend && activeCat === "dreams") activeCat = "gifts";
     const meta = getWishCategoryMeta(activeCat);
     const defaultCurr = (existing && existing.currency) || (state.couple && state.couple.currency) || "BYN";
     let uploadedImageUrl = existing ? existing.image_url || "" : "";
@@ -5458,16 +5883,21 @@
       ? `
         <div class="field">
           <label class="field-label">Категория</label>
-          <div class="segmented-control segmented-control-3" style="margin-bottom: 0;">
+          <div class="segmented-control ${isFriend ? "" : "segmented-control-3"}" style="margin-bottom: 0;">
             <button type="button" class="seg-btn ${activeCat === "gifts" ? "active" : ""}" data-form-cat="gifts">
               ${ICONS.gift}<span>Подарки</span>
             </button>
             <button type="button" class="seg-btn ${activeCat === "watch" ? "active" : ""}" data-form-cat="watch">
               ${ICONS.eye}<span>Посмотреть</span>
             </button>
-            <button type="button" class="seg-btn ${activeCat === "dreams" ? "active" : ""}" data-form-cat="dreams">
-              ${ICONS.sparkles}<span>Мечты</span>
-            </button>
+            ${
+              isFriend
+                ? ""
+                : `
+                  <button type="button" class="seg-btn ${activeCat === "dreams" ? "active" : ""}" data-form-cat="dreams">
+                    ${ICONS.sparkles}<span>Мечты</span>
+                  </button>`
+            }
           </div>
         </div>`
       : "";
@@ -5959,6 +6389,11 @@
             const res = await API.joinCouple(code);
             clearSpaceCaches();
             state.couple = res.couple;
+            if (state.couple && state.couple.space_type === "friend") {
+              if (state.activeTab === "checkins") state.activeTab = "us";
+              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+            }
             state.pet = res.pet;
             state.spaces = res.spaces || [];
             closeSheet();
@@ -6069,6 +6504,11 @@
             });
             clearSpaceCaches();
             state.couple = res.couple;
+            if (state.couple && state.couple.space_type === "friend") {
+              if (state.activeTab === "checkins") state.activeTab = "us";
+              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+            }
             state.pet = res.pet;
             state.spaces = res.spaces || [];
             closeSheet();
@@ -6099,7 +6539,7 @@
     const user = state.user;
     if (!couple || !user) return;
 
-    const currentTheme = user.theme || "pearl_rose";
+    const currentTheme = couple.theme || user.theme || "pearl_rose";
     let selectedSpaceType = couple.space_type === "friend" ? "friend" : "couple";
 
     openSheet(
@@ -6157,8 +6597,8 @@
             <label class="field-label">Название пространства</label>
             <input name="name" class="field-input" type="text" maxlength="128" value="${esc(couple.name)}" required />
           </div>
-          <div class="field">
-            <label class="field-label" id="set-start-date-label">${selectedSpaceType === "friend" ? "Дата начала дружбы" : "Дата начала отношений"}</label>
+          <div class="field ${selectedSpaceType === "friend" ? "hidden" : ""}" id="set-start-date-field">
+            <label class="field-label" id="set-start-date-label">Дата начала отношений</label>
             <input name="relationship_start_date" class="field-input" type="date"
                    value="${esc(couple.relationship_start_date || "")}" />
           </div>
@@ -6188,7 +6628,10 @@
         }
 
         <div class="settings-section">
-          <div class="settings-section-title">Нежная палитра оформления</div>
+          <div class="settings-section-title">Цветовая гамма пространства</div>
+          <p style="margin: -4px 0 10px; font-size: 12px; color: var(--text-secondary);">
+            У каждого пространства своя палитра — применяется сразу для обоих участников.
+          </p>
           <div class="theme-grid">
             ${THEMES.map(
               (t) => `
@@ -6270,6 +6713,11 @@
             const res = await API.joinCouple(code);
             clearSpaceCaches();
             state.couple = res.couple;
+            if (state.couple && state.couple.space_type === "friend") {
+              if (state.activeTab === "checkins") state.activeTab = "us";
+              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+            }
             state.pet = res.pet;
             state.spaces = res.spaces || [];
             closeSheet();
@@ -6287,7 +6735,7 @@
           }
         });
 
-        const startDateLabel = panel.querySelector("#set-start-date-label");
+        const startDateField = panel.querySelector("#set-start-date-field");
         panel.querySelectorAll("[data-edit-space-type]").forEach((btn) => {
           btn.addEventListener("click", () => {
             haptic("select");
@@ -6295,9 +6743,8 @@
             panel.querySelectorAll("[data-edit-space-type]").forEach((b) => {
               b.classList.toggle("active", b.getAttribute("data-edit-space-type") === selectedSpaceType);
             });
-            if (startDateLabel) {
-              startDateLabel.textContent =
-                selectedSpaceType === "friend" ? "Дата начала дружбы" : "Дата начала отношений";
+            if (startDateField) {
+              startDateField.classList.toggle("hidden", selectedSpaceType === "friend");
             }
           });
         });
@@ -6314,6 +6761,11 @@
               clear_start_date: !startDate,
             });
             state.couple = res.couple;
+            if (state.couple && state.couple.space_type === "friend") {
+              if (state.activeTab === "checkins") state.activeTab = "us";
+              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+            }
             if (Array.isArray(res.spaces)) {
               state.spaces = res.spaces;
               const listWrap = panel.querySelector("#settings-spaces-list");
@@ -6349,14 +6801,26 @@
             const themeId = btn.getAttribute("data-pick-theme");
             haptic("select");
             applyTheme(themeId);
-            state.user.theme = themeId;
+            if (state.couple) state.couple.theme = themeId;
+            if (state.user) state.user.theme = themeId;
             panel.querySelectorAll("[data-pick-theme]").forEach((b) => {
               b.classList.toggle("active", b.getAttribute("data-pick-theme") === themeId);
             });
             try {
-              await API.setTheme(themeId);
-            } catch (_) {
-              // Keep optimistic theme
+              const res = await API.updateCouple({ theme: themeId });
+              if (res && res.couple) state.couple = res.couple;
+              if (res && Array.isArray(res.spaces)) {
+                state.spaces = res.spaces;
+                const listWrap = panel.querySelector("#settings-spaces-list");
+                if (listWrap) {
+                  listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+                  bindSettingsSpaceRows();
+                }
+              }
+              const themeObj = THEMES.find((t) => t.id === themeId);
+              showToast(`Тема пространства: ${themeObj ? themeObj.label : themeId}`);
+            } catch (err) {
+              showToast(err.message || "Не удалось обновить тему");
             }
           });
         });
@@ -6368,6 +6832,11 @@
             try {
               const res = await API.updateCouple({ currency: curr });
               state.couple = res.couple;
+            if (state.couple && state.couple.space_type === "friend") {
+              if (state.activeTab === "checkins") state.activeTab = "us";
+              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+            }
               if (Array.isArray(res.spaces)) state.spaces = res.spaces;
               panel.querySelectorAll("[data-pick-curr]").forEach((b) => {
                 b.classList.toggle("active", b.getAttribute("data-pick-curr") === curr);
@@ -6428,7 +6897,16 @@
       }
     }
     initChrome();
-    loadBootstrap();
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawSpace = urlParams.get("space");
+    const requestedSpaceId = rawSpace && /^\d+$/.test(rawSpace) ? Number(rawSpace) : null;
+    if (requestedSpaceId && window.history && window.history.replaceState) {
+      urlParams.delete("space");
+      const nextQs = urlParams.toString();
+      const cleanUrl = window.location.pathname + (nextQs ? `?${nextQs}` : "") + window.location.hash;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+    loadBootstrap(requestedSpaceId);
   }
 
   document.addEventListener("DOMContentLoaded", boot);

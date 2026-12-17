@@ -1190,25 +1190,54 @@ img {
   transition: transform 0.16s ease;
 }
 
-.pet-sprite {
+.pet-float-rig {
+  position: relative;
   width: 174px;
   height: 174px;
-  object-fit: contain;
-  position: relative;
   z-index: 2;
-  animation: petBreathe 3.2s ease-in-out infinite;
+  animation: petBreathe 3.1s ease-in-out infinite;
   transform-origin: center bottom;
   will-change: transform;
-  filter: drop-shadow(0 8px 16px rgba(128, 86, 108, 0.12));
 }
 
-.pet-sprite.tapped {
+.pet-tap-rig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.pet-tap-rig.tapped {
   animation: petBounce 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pet-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 8px 16px rgba(128, 86, 108, 0.14));
+}
+
+.pet-blink-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  animation: petBlink 4.8s ease-in-out infinite;
+  will-change: opacity;
 }
 
 @keyframes petBreathe {
   0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-5px) scale(1.02); }
+  50% { transform: translateY(-6px) scale(1.022); }
 }
 
 @keyframes petBounce {
@@ -1216,6 +1245,11 @@ img {
   35% { transform: scale(1.10, 0.90) translateY(5px); }
   70% { transform: scale(0.96, 1.06) translateY(-8px); }
   100% { transform: scale(1, 1) translateY(0); }
+}
+
+@keyframes petBlink {
+  0%, 88%, 93%, 100% { opacity: 0; }
+  89.6%, 91.6% { opacity: 1; }
 }
 
 .tap-fx-layer {
@@ -4153,9 +4187,30 @@ input[type="time"].field-input {
   top: 12px;
   left: 12px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
+  max-width: calc(100% - 118px);
+  z-index: 2;
+}
+
+.place-media-tags-row {
+  display: flex;
   flex-wrap: wrap;
+  gap: 4px;
+}
+
+.place-media-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.90);
+  color: var(--accent-strong);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(48, 32, 44, 0.14);
 }
 
 .place-media-badge {
@@ -4682,12 +4737,22 @@ input[type="time"].field-input {
   object-fit: cover;
 }
 
-.scene-preview-pet {
+.scene-preview-pet-rig {
   position: relative;
   z-index: 2;
   width: 46%;
   max-width: 156px;
+  aspect-ratio: 1 / 1;
   margin-bottom: 12px;
+  animation: petBreathe 3.1s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.scene-preview-pet {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 8px 14px rgba(48, 32, 42, 0.22));
 }
@@ -4890,4 +4955,247 @@ input[type="time"].field-input {
 .crop-skip-btn:active {
   background: var(--surface-soft);
   color: var(--text-primary);
+}
+
+/* ==========================================================================
+   Space Theme Dot, Quick Cravings Chips & Ambient Illustrated Scene Animations
+   ========================================================================== */
+.space-theme-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
+.craving-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -2px 0 14px;
+}
+
+.craving-chip-btn {
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform 0.14s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.craving-chip-btn:active {
+  transform: scale(0.95);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.craving-chip-btn svg {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+}
+
+/* Ambient Animated Scene Overlay Layer (GPU-composited transform & opacity) */
+.scene-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* --- 1 & 2. Cozy Room & Cafe Window: Billowing sheer tulle + moving sunlight --- */
+.scene-curtain-veil {
+  position: absolute;
+  transform-origin: top center;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 252, 246, 0.56) 0%,
+    rgba(255, 249, 240, 0.34) 55%,
+    rgba(255, 248, 236, 0.04) 100%
+  );
+  border-radius: 0 0 42% 38% / 0 0 26% 18%;
+  will-change: transform, opacity;
+  animation: curtainBillow var(--dur, 5.4s) ease-in-out var(--delay, 0s) infinite;
+}
+
+.scene-curtain-veil.curtain-right {
+  animation-name: curtainBillowRight;
+}
+
+.scene-curtain-veil.curtain-draft {
+  background: radial-gradient(
+    ellipse at 35% 40%,
+    rgba(255, 253, 248, 0.44) 0%,
+    rgba(255, 250, 242, 0.18) 52%,
+    transparent 76%
+  );
+  animation-name: curtainDraft;
+}
+
+@keyframes curtainBillow {
+  0%, 100% { transform: skewX(0deg) scaleX(1) translateX(0); opacity: 0.48; }
+  38% { transform: skewX(-7deg) scaleX(1.16) translateX(6px); opacity: 0.78; }
+  68% { transform: skewX(-3deg) scaleX(1.06) translateX(3px); opacity: 0.62; }
+}
+
+@keyframes curtainBillowRight {
+  0%, 100% { transform: skewX(0deg) scaleX(1) translateX(0); opacity: 0.44; }
+  45% { transform: skewX(-6deg) scaleX(1.14) translateX(5px); opacity: 0.74; }
+  78% { transform: skewX(2deg) scaleX(0.96) translateX(-2px); opacity: 0.52; }
+}
+
+@keyframes curtainDraft {
+  0%, 100% { transform: translate(0, 0) scale(0.95); opacity: 0.18; }
+  42% { transform: translate(12px, 5px) scale(1.14); opacity: 0.58; }
+  75% { transform: translate(5px, 2px) scale(1.02); opacity: 0.30; }
+}
+
+.scene-sunbeam {
+  position: absolute;
+  transform-origin: top left;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 244, 198, 0.44) 0%,
+    rgba(255, 238, 184, 0.22) 55%,
+    rgba(255, 236, 178, 0) 100%
+  );
+  will-change: transform, opacity;
+  animation: sunbeamSweep var(--dur, 8.5s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes sunbeamSweep {
+  0%, 100% { transform: rotate(var(--ang-a, -26deg)) translateX(0); opacity: 0.46; }
+  50% { transform: rotate(var(--ang-b, -20deg)) translateX(14px); opacity: 0.82; }
+}
+
+.scene-sun-mote {
+  position: absolute;
+  width: var(--sz, 5px);
+  height: var(--sz, 5px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 250, 214, 0.95) 0%, rgba(255, 235, 168, 0) 72%);
+  will-change: transform, opacity;
+  animation: sunMoteFloat var(--dur, 7s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes sunMoteFloat {
+  0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
+  25% { opacity: 0.9; }
+  75% { opacity: 0.65; }
+  100% { transform: translate(24px, -18px) scale(1.15); opacity: 0; }
+}
+
+/* --- 3. Meadow: Swaying watercolor grass/wildflowers + gentle breeze & petals --- */
+.scene-meadow-tuft {
+  position: absolute;
+  bottom: -2px;
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: grassSway var(--dur, 3.6s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes grassSway {
+  0%, 100% { transform: rotate(var(--rot-a, -4deg)) skewX(-1deg); }
+  50% { transform: rotate(var(--rot-b, 6deg)) skewX(2.5deg); }
+}
+
+.scene-breeze-wisp {
+  position: absolute;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.62) 48%, transparent 100%);
+  will-change: transform, opacity;
+  animation: breezeSweep var(--dur, 6.4s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes breezeSweep {
+  0% { transform: translateX(-35px) translateY(0); opacity: 0; }
+  25% { opacity: 0.72; }
+  70% { opacity: 0.48; }
+  100% { transform: translateX(140px) translateY(-8px); opacity: 0; }
+}
+
+.scene-meadow-petal {
+  position: absolute;
+  width: var(--sz, 7px);
+  height: var(--h, 5px);
+  border-radius: 70% 30% 70% 30%;
+  background: var(--col, rgba(255, 255, 255, 0.88));
+  box-shadow: 0 1px 4px rgba(120, 95, 110, 0.14);
+  will-change: transform, opacity;
+  animation: meadowPetalDrift var(--dur, 7.6s) linear var(--delay, 0s) infinite;
+}
+
+@keyframes meadowPetalDrift {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.92; }
+  50% { transform: translate(78px, -12px) rotate(140deg); opacity: 0.86; }
+  85% { opacity: 0.75; }
+  100% { transform: translate(156px, 8px) rotate(290deg); opacity: 0; }
+}
+
+/* --- 4. Evening Terrace: Twinkling garland bulbs + twilight stars + falling leaves/petals --- */
+.scene-bulb-glow {
+  position: absolute;
+  width: var(--sz, 22px);
+  height: var(--sz, 22px);
+  margin-left: calc(var(--sz, 22px) * -0.5);
+  margin-top: calc(var(--sz, 22px) * -0.5);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 252, 220, 0.98) 0%,
+    rgba(255, 226, 138, 0.72) 34%,
+    rgba(255, 198, 108, 0) 74%
+  );
+  will-change: transform, opacity;
+  animation: bulbTwinkle var(--dur, 2.8s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes bulbTwinkle {
+  0%, 100% { transform: scale(0.72); opacity: 0.26; }
+  45% { transform: scale(1.22); opacity: 1; }
+  70% { transform: scale(0.95); opacity: 0.62; }
+}
+
+.scene-sky-star {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(255, 240, 220, 0) 72%);
+  animation: starSparkle var(--dur, 3.2s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes starSparkle {
+  0%, 100% { transform: scale(0.5); opacity: 0.25; }
+  50% { transform: scale(1.35); opacity: 0.95; }
+}
+
+.scene-terrace-leaf {
+  position: absolute;
+  width: var(--sz, 8px);
+  height: var(--h, 5px);
+  border-radius: 75% 25% 75% 25%;
+  background: var(--col, rgba(164, 206, 152, 0.92));
+  box-shadow: 0 1px 3px rgba(52, 40, 56, 0.16);
+  will-change: transform, opacity;
+  animation: terraceLeafFall var(--dur, 6.8s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes terraceLeafFall {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.92; }
+  42% { transform: translate(var(--dx1, 14px), 46px) rotate(95deg); opacity: 0.88; }
+  75% { transform: translate(var(--dx2, -8px), 96px) rotate(205deg); opacity: 0.72; }
+  100% { transform: translate(var(--dx3, 10px), 138px) rotate(310deg); opacity: 0; }
 }
