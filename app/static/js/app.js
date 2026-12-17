@@ -822,10 +822,10 @@
                 ${esc(pet.stage_label)} · уровень ${pet.level} · ${esc(pet.species_label)}
               </div>
             </div>
-            <div class="streak-badge ${pet.streak_days > 0 ? "lit" : ""}" id="pet-streak-badge" title="Огонёк активности">
+            <button type="button" class="streak-badge ${pet.streak_days > 0 ? "lit" : ""}" id="pet-streak-badge" aria-label="Открыть календарь огоньков">
               ${ICONS.flame}
               <span id="pet-streak-text">${pet.streak_days} дн.</span>
-            </div>
+            </button>
           </div>
 
           <div class="pet-stage" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
@@ -926,6 +926,10 @@
     if (shareBtn) shareBtn.addEventListener("click", () => shareInviteInTelegram(couple));
 
     document.getElementById("btn-rename-pet").addEventListener("click", openPetCustomizeSheet);
+    document.getElementById("pet-streak-badge").addEventListener("click", () => {
+      haptic("select");
+      openStreakCalendarSheet();
+    });
     document.getElementById("btn-switch-pet").addEventListener("click", (ev) => {
       ev.stopPropagation();
       openPetCustomizeSheet();
@@ -1137,6 +1141,240 @@
     if (partnerCount && pet.has_partner) {
       partnerCount.textContent = `${pet.partner_taps}/${pet.taps_target_per_partner}`;
     }
+  }
+
+  function openStreakCalendarSheet(initYear, initMonth) {
+    let viewYear = initYear || null;
+    let viewMonth = initMonth || null;
+    let calData = null;
+    let selectedDate = null;
+    let confirmFreezeDate = null;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Огонёк активности</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <div id="streak-cal-root">
+          <div class="card empty-state" style="box-shadow: none; background: var(--surface-soft); margin-bottom: 0;">
+            <p class="empty-state-desc">Загружаем календарь...</p>
+          </div>
+        </div>
+      `,
+      (panel) => {
+        const root = panel.querySelector("#streak-cal-root");
+
+        function pickDefaultSelected(cal) {
+          const days = cal.days || [];
+          const missed = [...days].reverse().find((d) => d.can_freeze && d.status !== "today_pending");
+          if (missed) return missed.date;
+          const todayItem = days.find((d) => d.is_today);
+          if (todayItem) return todayItem.date;
+          const lastActive = [...days].reverse().find((d) => d.status === "fed" || d.status === "frozen");
+          return lastActive ? lastActive.date : (days[0] ? days[0].date : null);
+        }
+
+        function renderCalendarContent() {
+          if (!calData) return;
+          const cal = calData;
+          const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+          const blanks = Array.from({ length: cal.first_weekday }, () => `<span class="cal-cell-empty"></span>`).join("");
+
+          const daysHtml = cal.days
+            .map((d) => {
+              const disabled = d.status === "before_couple" || d.status === "future";
+              const isSelected = selectedDate === d.date;
+              let markHtml = "";
+              if (d.status === "fed") {
+                markHtml = `<span class="cal-day-mark">${ICONS.flame}</span>`;
+              } else if (d.status === "frozen") {
+                markHtml = `<span class="cal-day-mark">${ICONS.snowflake}</span>`;
+              } else if (d.status === "partial") {
+                markHtml = `<span class="cal-day-dot"></span>`;
+              }
+              return `
+                <button
+                  type="button"
+                  class="cal-day ${esc(d.status)}${d.is_today ? " is-today" : ""}${isSelected ? " selected" : ""}"
+                  data-cal-date="${esc(d.date)}"
+                  ${disabled ? "disabled" : ""}
+                >
+                  <span>${d.day}</span>
+                  ${markHtml}
+                </button>`;
+            })
+            .join("");
+
+          const selDay = cal.days.find((d) => d.date === selectedDate) || null;
+          let detailHtml = "";
+          if (selDay) {
+            const partnerLabel = cal.partner_name || "Партнёр";
+            let statusTitle = "";
+            let statusDesc = "";
+
+            if (selDay.status === "fed") {
+              statusTitle = "Огонёк зажжён";
+              statusDesc = `Оба партнёра покормили питомца (30/30 от каждого).`;
+            } else if (selDay.status === "frozen") {
+              statusTitle = "День заморожен";
+              statusDesc = "Заморозка защитила ваш огонёк активности в этот день.";
+            } else if (selDay.status === "today_pending") {
+              statusTitle = "Сегодня";
+              statusDesc = `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Завершите оба по 30 тапов — или защитите день заморозкой.`;
+            } else if (selDay.status === "partial") {
+              statusTitle = "Не завершено";
+              statusDesc = `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Питомца не покормили оба партнёра — можно восстановить цепочку заморозкой.`;
+            } else {
+              statusTitle = "Пропущенный день";
+              statusDesc = "В этот день питомца не покормили оба партнёра. Заморозка восстановит непрерывность огонька.";
+            }
+
+            let freezeActionHtml = "";
+            if (selDay.can_freeze) {
+              const isConfirming = confirmFreezeDate === selDay.date;
+              freezeActionHtml = `
+                <button type="button" class="btn btn-frost btn-block btn-sm" style="height: 44px; margin-top: 12px;" id="btn-apply-freeze">
+                  ${ICONS.snowflake}
+                  <span>${
+                    isConfirming
+                      ? `Подтвердить заморозку за ${esc(selDay.label_ru)}`
+                      : `Использовать заморозку (${cal.freezes_remaining}/${cal.freezes_total})`
+                  }</span>
+                </button>`;
+            } else if (
+              (selDay.status === "missed" || selDay.status === "partial") &&
+              cal.freezes_remaining <= 0
+            ) {
+              freezeActionHtml = `
+                <p style="margin: 10px 0 0; font-size: 12px; font-weight: 700; color: var(--text-muted);">
+                  Все 3 заморозки пары уже использованы.
+                </p>`;
+            }
+
+            detailHtml = `
+              <div class="cal-detail-card">
+                <div class="cal-detail-header">
+                  <span class="cal-detail-date">${esc(selDay.label_ru)}</span>
+                  <span class="priority-pill">${esc(statusTitle)}</span>
+                </div>
+                <p class="cal-detail-desc">${esc(statusDesc)}</p>
+                ${freezeActionHtml}
+              </div>`;
+          }
+
+          root.innerHTML = `
+            <div class="streak-summary-grid">
+              <div class="streak-stat-card accent">
+                <span class="streak-stat-num">${ICONS.flame}<span>${cal.streak_days}</span></span>
+                <span class="streak-stat-label">Огонёк</span>
+              </div>
+              <div class="streak-stat-card">
+                <span class="streak-stat-num">${cal.best_streak}</span>
+                <span class="streak-stat-label">Рекорд</span>
+              </div>
+              <div class="streak-stat-card frost">
+                <span class="streak-stat-num">${ICONS.snowflake}<span>${cal.freezes_remaining}/${cal.freezes_total}</span></span>
+                <span class="streak-stat-label">Заморозки</span>
+              </div>
+            </div>
+
+            <div class="cal-card">
+              <div class="cal-nav">
+                <button type="button" class="cal-nav-btn" id="cal-prev-month" aria-label="Предыдущий месяц">
+                  ${ICONS.chevronLeft}
+                </button>
+                <span class="cal-month-title">${esc(cal.month_label)}</span>
+                <button type="button" class="cal-nav-btn" id="cal-next-month" aria-label="Следующий месяц">
+                  ${ICONS.chevronRight}
+                </button>
+              </div>
+              <div class="cal-weekdays">
+                ${weekdays.map((w) => `<span class="cal-weekday">${w}</span>`).join("")}
+              </div>
+              <div class="cal-grid">
+                ${blanks}
+                ${daysHtml}
+              </div>
+              <div class="cal-legend">
+                <span class="cal-legend-item"><span class="cal-legend-swatch fed"></span><span>Огонёк</span></span>
+                <span class="cal-legend-item"><span class="cal-legend-swatch frozen"></span><span>Заморозка</span></span>
+                <span class="cal-legend-item"><span class="cal-legend-swatch missed"></span><span>Пропущен</span></span>
+              </div>
+            </div>
+
+            ${detailHtml}
+          `;
+
+          root.querySelector("#cal-prev-month").addEventListener("click", () => {
+            haptic("select");
+            const prevM = cal.month === 1 ? 12 : cal.month - 1;
+            const prevY = cal.month === 1 ? cal.year - 1 : cal.year;
+            loadMonth(prevY, prevM);
+          });
+
+          root.querySelector("#cal-next-month").addEventListener("click", () => {
+            haptic("select");
+            const nextM = cal.month === 12 ? 1 : cal.month + 1;
+            const nextY = cal.month === 12 ? cal.year + 1 : cal.year;
+            loadMonth(nextY, nextM);
+          });
+
+          root.querySelectorAll("[data-cal-date]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              if (btn.disabled) return;
+              haptic("select");
+              selectedDate = btn.getAttribute("data-cal-date");
+              confirmFreezeDate = null;
+              renderCalendarContent();
+            });
+          });
+
+          const freezeBtn = root.querySelector("#btn-apply-freeze");
+          if (freezeBtn && selDay) {
+            freezeBtn.addEventListener("click", async () => {
+              if (confirmFreezeDate !== selDay.date) {
+                confirmFreezeDate = selDay.date;
+                haptic("select");
+                renderCalendarContent();
+                return;
+              }
+              freezeBtn.disabled = true;
+              try {
+                const res = await API.freezeStreakDay(selDay.date);
+                state.pet = res.pet;
+                calData = res.calendar;
+                confirmFreezeDate = null;
+                syncPetCardDOM();
+                haptic("notify", "success");
+                showToast(`Заморозка применена! Огонёк: ${res.pet.streak_days} дн.`, true);
+                renderCalendarContent();
+              } catch (err) {
+                haptic("notify", "error");
+                showToast(err.message);
+                freezeBtn.disabled = false;
+              }
+            });
+          }
+        }
+
+        async function loadMonth(y, m) {
+          viewYear = y;
+          viewMonth = m;
+          confirmFreezeDate = null;
+          try {
+            const res = await API.getStreakCalendar(viewYear, viewMonth);
+            calData = res.calendar;
+            selectedDate = pickDefaultSelected(calData);
+            renderCalendarContent();
+          } catch (err) {
+            root.innerHTML = `<div class="cal-detail-card"><p class="cal-detail-desc">${esc(err.message)}</p></div>`;
+          }
+        }
+
+        loadMonth(viewYear, viewMonth);
+      }
+    );
   }
 
   function openPetCustomizeSheet() {

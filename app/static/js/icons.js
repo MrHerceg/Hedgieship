@@ -117,5 +117,26 @@ window.HedgeIcons = {
       <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
       <circle cx="12" cy="12" r="2.8"/>
     </svg>`,
+  chevronLeft: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M15 6l-6 6 6 6"/>
+    </svg>`,
+  snowflake: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 2.5v19M4.2 7.2l15.6 9.6M19.8 7.2 4.2 16.8"/>
+      <path d="m9.5 4.8 2.5 2.4 2.5-2.4M9.5 19.2 12 16.8l2.5 2.4"/>
+      <path d="m5.2 10.6 3.2-.8-.8-3.2M18.8 13.4l-3.2.8.8 3.2"/>
+      <path d="m18.8 10.6-3.2-.8.8-3.2M5.2 13.4l3.2.8-.8 3.2"/>
+    </svg>`,
+  rotateCw: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M20 11a8 8 0 1 0-2.3 5.65"/>
+      <path d="M20 4v7h-7"/>
+    </svg>`,
+  crop: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 2v14a2 2 0 0 0 2 2h14"/>
+      <path d="M18 22V8a2 2 0 0 0-2-2H2"/>
+    </svg>`,
 };
 

@@ -943,6 +943,11 @@ img {
   color: var(--text-secondary);
   box-shadow: 0 4px 14px rgba(130, 88, 112, 0.08);
   flex-shrink: 0;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.streak-badge:active {
+  transform: scale(0.94);
 }
 
 .streak-badge.lit {
@@ -2519,4 +2524,299 @@ input[type="date"].field-input {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9px;
+}
+
+/* ==========================================================================
+   Streak Calendar Modal (Theme-Adaptive)
+   ========================================================================== */
+.streak-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.streak-stat-card {
+  border-radius: 18px;
+  padding: 12px 8px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.streak-stat-card.accent {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+}
+
+.streak-stat-card.frost {
+  background: linear-gradient(135deg, #eaf5fe 0%, #f1edfc 100%);
+  border-color: rgba(112, 156, 214, 0.28);
+}
+
+.streak-stat-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: "Nunito", sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.streak-stat-card.accent .streak-stat-num {
+  color: var(--accent-strong);
+}
+
+.streak-stat-card.frost .streak-stat-num {
+  color: #4b7bb4;
+}
+
+.streak-stat-num svg {
+  width: 17px;
+  height: 17px;
+}
+
+.streak-stat-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.cal-card {
+  border-radius: 22px;
+  padding: 14px 12px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 0 2px;
+}
+
+.cal-month-title {
+  font-family: "Nunito", sans-serif;
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.cal-nav-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  color: var(--accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease;
+}
+
+.cal-nav-btn:active {
+  transform: scale(0.92);
+}
+
+.cal-nav-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.cal-weekday {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cal-cell-empty {
+  aspect-ratio: 1 / 1;
+}
+
+.cal-day {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-family: "Nunito", sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  background: var(--surface-solid);
+  border: 1.5px solid transparent;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cal-day:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.cal-day.before_couple,
+.cal-day.future {
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.48;
+  cursor: default;
+}
+
+.cal-day.fed {
+  background: var(--accent-gradient);
+  color: #ffffff;
+  box-shadow: 0 4px 12px var(--accent-ring);
+}
+
+.cal-day.frozen {
+  background: linear-gradient(135deg, #dff1fd 0%, #ebe6fc 100%);
+  border-color: rgba(102, 152, 212, 0.35);
+  color: #4170a8;
+}
+
+.cal-day.missed,
+.cal-day.partial {
+  background: var(--surface-solid);
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.cal-day.today_pending {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.cal-day.is-today:not(.selected) {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.cal-day.selected {
+  border-style: solid;
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+  transform: scale(1.04);
+  z-index: 2;
+}
+
+.cal-day-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.cal-day-mark svg {
+  width: 10px;
+  height: 10px;
+}
+
+.cal-day-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.cal-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.cal-legend-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 4px;
+}
+
+.cal-legend-swatch.fed {
+  background: var(--accent-gradient);
+}
+
+.cal-legend-swatch.frozen {
+  background: linear-gradient(135deg, #cde7fb 0%, #dfd7fb 100%);
+  border: 1px solid rgba(102, 152, 212, 0.45);
+}
+
+.cal-legend-swatch.missed {
+  background: var(--surface-solid);
+  border: 1.5px dashed var(--border-strong);
+}
+
+.cal-detail-card {
+  border-radius: 20px;
+  padding: 14px 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.cal-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cal-detail-date {
+  font-family: "Nunito", sans-serif;
+  font-size: 16.5px;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.cal-detail-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.btn-frost {
+  background: linear-gradient(135deg, #6aa2db 0%, #7d86d6 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(106, 162, 219, 0.30);
 }
