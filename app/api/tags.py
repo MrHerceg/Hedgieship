@@ -56,3 +56,4 @@ async def create_space_tag(
     await db.commit()
     tags_map = await get_space_tags_map(db, couple.id)
     return {"tag": name, "tags": tags_map}
+

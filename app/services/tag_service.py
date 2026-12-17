@@ -6,6 +6,7 @@ import json
 from typing import Iterable
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import SpaceTag
@@ -80,16 +81,17 @@ async def register_space_tags(
     )
     existing_low = {row[0].lower() for row in res.all()}
 
-    added_any = False
+    to_insert: list[dict[str, object]] = []
     for tag in cleaned:
         low = tag.lower()
         if low in defaults_low or low in existing_low:
             continue
-        db.add(SpaceTag(couple_id=couple_id, scope=scope, name=tag[:48]))
+        to_insert.append({"couple_id": couple_id, "scope": scope, "name": tag[:48]})
         existing_low.add(low)
-        added_any = True
 
-    if added_any:
+    if to_insert:
+        stmt = mysql_insert(SpaceTag).values(to_insert).prefix_with("IGNORE")
+        await db.execute(stmt)
         await db.flush()
     return cleaned
 
@@ -117,3 +119,4 @@ async def get_space_tags_map(db: AsyncSession, couple_id: int) -> dict[str, list
                 combined.append(t)
         merged[scope] = combined
     return merged
+
