@@ -46,6 +46,7 @@ class Couple(Base):
     invite_code: Mapped[str] = mapped_column(String(16), unique=True, index=True, nullable=False)
     relationship_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="BYN", nullable=False)
+    theme: Mapped[str] = mapped_column(String(32), default="pearl_rose", nullable=False)
     created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
@@ -224,6 +225,27 @@ class TodoItem(Base):
     priority: Mapped[str] = mapped_column(String(16), default="normal", nullable=False)  # normal | high
     tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class CravingItem(Base):
+    """Simple right-now wants inside Home/Todos ('Хочу обнимашек', 'Хочу сок', 'Хочу гулять')."""
+
+    __tablename__ = "craving_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_fulfilled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    fulfilled_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)

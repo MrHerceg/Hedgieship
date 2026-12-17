@@ -1,4 +1,4 @@
-"""Home section endpoints: shared shopping list and shared to-do list."""
+"""Home section endpoints: shared shopping list, to-do list, and quick cravings ('Желания')."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.common import require_couple, serialize_user
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import ShoppingItem, TodoItem, User
+from app.models import CravingItem, ShoppingItem, TodoItem, User
 from app.services.couple_service import get_space_members
 from app.services.notifier import notify_partner_list_addition
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
@@ -84,6 +84,17 @@ class UpdateTodoRequest(BaseModel):
     tags: list[str] | None = None
 
 
+class CreateCravingRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    tags: list[str] | None = None
+
+
+class UpdateCravingRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    is_fulfilled: bool | None = None
+    tags: list[str] | None = None
+
+
 @router.get("")
 async def get_home_data(
     current_user: User = Depends(get_current_user),
@@ -129,9 +140,27 @@ async def get_home_data(
         for item in todo_res.scalars().all()
     ]
 
+    craving_res = await db.execute(
+        select(CravingItem)
+        .where(CravingItem.couple_id == couple.id)
+        .order_by(CravingItem.is_fulfilled.asc(), CravingItem.created_at.desc())
+    )
+    cravings = [
+        {
+            "id": item.id,
+            "title": item.title,
+            "is_fulfilled": item.is_fulfilled,
+            "tags": parse_tags_json(item.tags_json),
+            "created_by": members_map.get(item.created_by_user_id),
+            "fulfilled_by": members_map.get(item.fulfilled_by_user_id),
+        }
+        for item in craving_res.scalars().all()
+    ]
+
     return {
         "shopping": shopping,
         "todos": todos,
+        "cravings": cravings,
         "categories": SHOPPING_CATEGORIES,
     }
 
@@ -387,6 +416,129 @@ async def delete_todo_item(
         raise HTTPException(status_code=404, detail="Задача не найдена")
 
     await db.delete(item)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/cravings", status_code=status.HTTP_201_CREATED)
+async def add_craving_item(
+    body: CreateCravingRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    title = body.title.strip()[:200]
+    cleaned_tags = await register_space_tags(db, couple.id, "cravings", body.tags)
+    item = CravingItem(
+        couple_id=couple.id,
+        title=title,
+        tags_json=dump_tags_json(cleaned_tags),
+        created_by_user_id=current_user.id,
+    )
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if partner is not None:
+        background_tasks.add_task(
+            notify_partner_list_addition,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
+            partner.telegram_id,
+            "cravings",
+            item.title,
+            couple.name,
+            couple.space_type,
+        )
+
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "is_fulfilled": item.is_fulfilled,
+            "tags": parse_tags_json(item.tags_json),
+            "created_by": serialize_user(current_user),
+            "fulfilled_by": None,
+        }
+    }
+
+
+@router.patch("/cravings/{item_id}")
+async def update_craving_item(
+    item_id: int,
+    body: UpdateCravingRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(CravingItem).where(
+            CravingItem.id == item_id,
+            CravingItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Желание не найдено")
+
+    if body.title is not None and body.title.strip():
+        item.title = body.title.strip()[:200]
+    if body.is_fulfilled is not None:
+        item.is_fulfilled = body.is_fulfilled
+        item.fulfilled_by_user_id = current_user.id if body.is_fulfilled else None
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "cravings", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
+
+    await db.commit()
+    await db.refresh(item)
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "is_fulfilled": item.is_fulfilled,
+            "tags": parse_tags_json(item.tags_json),
+        }
+    }
+
+
+@router.delete("/cravings/{item_id}")
+async def delete_craving_item(
+    item_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    res = await db.execute(
+        select(CravingItem).where(
+            CravingItem.id == item_id,
+            CravingItem.couple_id == couple.id,
+        )
+    )
+    item = res.scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Желание не найдено")
+
+    await db.delete(item)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/cravings/clear-fulfilled")
+async def clear_fulfilled_cravings(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    await db.execute(
+        delete(CravingItem).where(
+            CravingItem.couple_id == couple.id,
+            CravingItem.is_fulfilled.is_(True),
+        )
+    )
     await db.commit()
     return {"ok": True}
 

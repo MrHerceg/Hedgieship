@@ -167,11 +167,37 @@ async def _run_safe_migrations(conn) -> None:
     )
 
     # 8. Add tags_json column across all record tables
-    for tbl in ("important_dates", "shopping_items", "todo_items", "wishlist_items", "place_items"):
+    for tbl in ("important_dates", "shopping_items", "todo_items", "craving_items", "wishlist_items", "place_items"):
         await _ensure_col(
             tbl,
             "tags_json",
             f"ALTER TABLE {tbl} ADD COLUMN tags_json TEXT NULL",
+        )
+
+    # 9. Add per-space shared theme on couples (backfill from existing member's theme once)
+    theme_col = await conn.execute(
+        text(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_SCHEMA = :db AND TABLE_NAME = 'couples' AND COLUMN_NAME = 'theme'"
+        ),
+        {"db": settings.mysql_database},
+    )
+    if theme_col.scalar_one() == 0:
+        await conn.execute(
+            text(
+                "ALTER TABLE couples "
+                "ADD COLUMN theme VARCHAR(32) NOT NULL DEFAULT 'pearl_rose' AFTER currency"
+            )
+        )
+        await conn.execute(
+            text(
+                "UPDATE couples c "
+                "JOIN (SELECT couple_id, MIN(user_id) AS uid FROM couple_members GROUP BY couple_id) cm "
+                "  ON cm.couple_id = c.id "
+                "JOIN users u ON u.id = cm.uid "
+                "SET c.theme = u.theme "
+                "WHERE u.theme IN ('pearl_rose', 'mint_cream', 'sky_silk', 'peach_sunset')"
+            )
         )
 
 

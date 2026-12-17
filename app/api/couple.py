@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import (
+    THEME_LABELS,
     VALID_CURRENCIES,
+    VALID_THEMES,
     require_couple,
     serialize_couple,
     serialize_user_spaces,
@@ -21,11 +23,13 @@ from app.models import User
 from app.services.couple_service import (
     VALID_SPACE_TYPES,
     create_couple_for_user,
+    get_space_members,
     join_couple_by_code,
     leave_space,
     normalize_space_type,
     switch_active_space,
 )
+from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import serialize_pet_state
 
 router = APIRouter(prefix="/couple", tags=["couple"])
@@ -52,6 +56,7 @@ class UpdateCoupleRequest(BaseModel):
     relationship_start_date: date | None = None
     clear_start_date: bool = False
     currency: str | None = None
+    theme: str | None = None
 
 
 @router.get("/spaces")
@@ -128,10 +133,12 @@ async def join_couple(
 @router.patch("")
 async def update_couple(
     body: UpdateCoupleRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    theme_changed = False
 
     if body.name is not None:
         cleaned = body.name.strip()
@@ -155,8 +162,31 @@ async def update_couple(
             raise HTTPException(status_code=400, detail="Неподдерживаемая валюта")
         couple.currency = curr
 
+    if body.theme is not None:
+        th = body.theme.strip().lower()
+        if th not in VALID_THEMES:
+            raise HTTPException(status_code=400, detail="Неизвестная тема оформления")
+        if couple.theme != th:
+            couple.theme = th
+            theme_changed = True
+        current_user.theme = th
+
     await db.commit()
     await db.refresh(couple)
+
+    if theme_changed:
+        members = await get_space_members(db, couple.id)
+        partner = next((m for m in members if m.id != current_user.id), None)
+        if partner is not None:
+            theme_lbl = THEME_LABELS.get(couple.theme, couple.theme)
+            body_msg = f"🎨 {current_user.display_name} сменил(а) цветовую тему на «{theme_lbl}»."
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                format_space_notification(couple.name, couple.space_type, body_msg),
+                couple_id=couple.id,
+            )
+
     return {
         "couple": await serialize_couple(db, couple, current_user),
         "spaces": await serialize_user_spaces(db, current_user),

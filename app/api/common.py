@@ -10,7 +10,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Couple, ImportantDate, PlaceItem, ShoppingItem, TodoItem, User, WishlistItem
+from app.models import (
+    Couple,
+    CravingItem,
+    ImportantDate,
+    PlaceItem,
+    ShoppingItem,
+    TodoItem,
+    User,
+    WishlistItem,
+)
 from app.services.couple_service import (
     ensure_active_couple,
     get_space_members,
@@ -21,6 +30,12 @@ from app.services.couple_service import (
 from app.services.pet_logic import get_or_create_pet, get_pet_image_url, recalculate_pet_streak
 
 VALID_THEMES = {"pearl_rose", "mint_cream", "sky_silk", "peach_sunset"}
+THEME_LABELS = {
+    "pearl_rose": "Жемчужная роза",
+    "mint_cream": "Мятный крем",
+    "sky_silk": "Небесный шёлк",
+    "peach_sunset": "Персиковый закат",
+}
 VALID_CURRENCIES = {"BYN", "RUB", "USD", "EUR"}
 
 CURRENCY_SYMBOLS = {
@@ -109,6 +124,15 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
         )
     ).scalar_one()
 
+    open_cravings_count = (
+        await db.execute(
+            select(func.count(CravingItem.id)).where(
+                CravingItem.couple_id == couple.id,
+                CravingItem.is_fulfilled.is_(False),
+            )
+        )
+    ).scalar_one()
+
     dates_count = (
         await db.execute(
             select(func.count(ImportantDate.id)).where(ImportantDate.couple_id == couple.id)
@@ -141,6 +165,7 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
         "days_together": days_together,
         "currency": couple.currency,
         "currency_symbol": CURRENCY_SYMBOLS.get(couple.currency, couple.currency),
+        "theme": couple.theme if getattr(couple, "theme", None) in VALID_THEMES else "pearl_rose",
         "me": serialize_user(current_user),
         "partner": serialize_user(partner) if partner else None,
         "members": [serialize_user(m) for m in members],
@@ -149,6 +174,7 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
             "wishes_count": wishes_count,
             "open_todos_count": open_todos_count,
             "open_shopping_count": open_shopping_count,
+            "open_cravings_count": open_cravings_count,
             "dates_count": dates_count,
             "places_count": places_count,
         },
@@ -173,6 +199,7 @@ async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[di
                 "space_type": s_type,
                 "space_type_label": space_type_label(s_type),
                 "invite_code": sp.invite_code,
+                "theme": sp.theme if getattr(sp, "theme", None) in VALID_THEMES else "pearl_rose",
                 "is_active": current_user.couple_id == sp.id,
                 "is_complete": len(members) >= 2,
                 "me": serialize_user(current_user),

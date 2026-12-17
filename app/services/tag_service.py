@@ -11,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import SpaceTag
 
-VALID_TAG_SCOPES = {"shopping", "todos", "places", "wishlist", "dates"}
+VALID_TAG_SCOPES = {"shopping", "todos", "cravings", "places", "wishlist", "dates"}
 
 DEFAULT_TAGS_BY_SCOPE: dict[str, list[str]] = {
     "shopping": ["Срочно", "На ужин", "По акции", "Для дома", "Вкусное"],
     "todos": ["Дом", "Срочно", "Выходные", "Вместе", "Покупки"],
+    "cravings": ["Прямо сейчас", "Вкусняшка", "Уют", "Прогулка", "Забота"],
     "places": ["Кафе", "Прогулка", "Кино", "Романтика", "Природа", "Море", "Горы", "Уикенд"],
     "wishlist": ["День рождения", "Праздник", "Для уюта", "Техника", "Одежда", "Мечта"],
     "dates": ["Годовщина", "День рождения", "Поездка", "Праздник", "Важное"],

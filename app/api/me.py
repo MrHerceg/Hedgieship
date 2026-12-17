@@ -6,12 +6,13 @@ import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import (
+    THEME_LABELS,
     VALID_THEMES,
     compute_date_countdown,
     serialize_couple,
@@ -21,10 +22,11 @@ from app.api.common import (
 from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
-from app.models import DailyMood, ImportantDate, PlaceItem, User
+from app.models import CoupleMember, DailyMood, ImportantDate, PlaceItem, User
 from app.api.places import serialize_place
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
+from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import serialize_pet_state
 from app.services.tag_service import get_space_tags_map
 
@@ -40,10 +42,22 @@ class ThemeUpdate(BaseModel):
 
 @router.get("/me")
 async def get_bootstrap(
+    space_id: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Return complete initial state for the Mini App including all user spaces."""
+    if space_id is not None and space_id > 0:
+        mem_chk = await db.execute(
+            select(CoupleMember.couple_id).where(
+                CoupleMember.couple_id == space_id,
+                CoupleMember.user_id == current_user.id,
+            )
+        )
+        if mem_chk.scalar_one_or_none() is not None and current_user.couple_id != space_id:
+            current_user.couple_id = space_id
+            await db.flush()
+
     user_data = serialize_user(current_user)
     couple = await ensure_active_couple(db, current_user)
     spaces = await serialize_user_spaces(db, current_user)
@@ -153,14 +167,36 @@ async def get_bootstrap(
 @router.patch("/me/theme")
 async def update_theme(
     body: ThemeUpdate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     if body.theme not in VALID_THEMES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Неизвестная тема")
+
     current_user.theme = body.theme
+    couple = await ensure_active_couple(db, current_user)
+    theme_changed = False
+    if couple is not None and couple.theme != body.theme:
+        couple.theme = body.theme
+        theme_changed = True
+
     await db.commit()
-    return {"theme": current_user.theme}
+
+    if couple is not None and theme_changed:
+        members = await get_space_members(db, couple.id)
+        partner = next((m for m in members if m.id != current_user.id), None)
+        if partner is not None:
+            theme_lbl = THEME_LABELS.get(body.theme, body.theme)
+            body_msg = f"🎨 {current_user.display_name} сменил(а) цветовую тему на «{theme_lbl}»."
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                format_space_notification(couple.name, couple.space_type, body_msg),
+                couple_id=couple.id,
+            )
+
+    return {"theme": body.theme, "couple_id": couple.id if couple else None}
 
 
 @router.get("/avatar/{telegram_id}")
