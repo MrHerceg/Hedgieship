@@ -13,7 +13,7 @@ from app.config import settings
 from app.database import async_session_factory
 from app.models import Couple, PlaceItem
 from app.services.couple_service import get_space_members
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message
 
 logger = logging.getLogger("hedgieship.place_reminders")
 
@@ -81,21 +81,25 @@ def _build_reminder_text(
     now_local: datetime,
 ) -> str:
     hidden = is_surprise_hidden_for(item, recipient_user_id, now_local)
-    is_friend = getattr(couple, "space_type", "couple") == "friend"
+    space_type = getattr(couple, "space_type", "couple")
+    is_friend = space_type == "friend"
     date_lbl = format_place_date_ru(item.event_date)
     time_part = f" в {item.event_time}" if item.event_time else ""
 
     if hidden:
-        noun = "встреча-сюрприз" if is_friend else "свидание-сюрприз"
         if kind == "day_before":
-            return (
-                f"Напоминание ({couple.name}): завтра запланирована {noun} "
+            phrase = "запланирована встреча-сюрприз" if is_friend else "запланировано свидание-сюрприз"
+            body = (
+                f"Напоминание: завтра {phrase} "
                 f"({date_lbl}{time_part}). Подробности и место откроются к началу."
             )
-        return (
-            f"Напоминание ({couple.name}): скоро начинается ваша {noun} "
-            f"({date_lbl}{time_part}). Подробности откроются к началу."
-        )
+        else:
+            phrase = "ваша встреча-сюрприз" if is_friend else "ваше свидание-сюрприз"
+            body = (
+                f"Напоминание: скоро начинается {phrase} "
+                f"({date_lbl}{time_part}). Подробности откроются к началу."
+            )
+        return format_space_notification(couple.name, space_type, body)
 
     if item.section == "trip":
         noun = "поездка"
@@ -106,14 +110,10 @@ def _build_reminder_text(
 
     loc_part = f"\nМесто: {item.location}" if item.location else ""
     if kind == "day_before":
-        return (
-            f"Напоминание ({couple.name}): завтра {noun} «{item.title}» "
-            f"({date_lbl}{time_part}).{loc_part}"
-        )
-    return (
-        f"Напоминание ({couple.name}): уже совсем скоро {noun} «{item.title}» "
-        f"({date_lbl}{time_part}).{loc_part}"
-    )
+        body = f"Напоминание: завтра {noun} «{item.title}» ({date_lbl}{time_part}).{loc_part}"
+    else:
+        body = f"Напоминание: уже совсем скоро {noun} «{item.title}» ({date_lbl}{time_part}).{loc_part}"
+    return format_space_notification(couple.name, space_type, body)
 
 
 async def process_due_place_reminders(now_override: datetime | None = None) -> dict[str, Any]:
@@ -215,3 +215,4 @@ async def run_place_reminders_loop(interval_seconds: int = 60) -> None:
         except Exception as exc:
             logger.warning("Place reminder check error: %s", exc)
         await asyncio.sleep(interval_seconds)
+

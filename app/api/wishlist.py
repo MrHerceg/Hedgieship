@@ -20,7 +20,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import Couple, User, WishlistItem
 from app.services.couple_service import get_space_members
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
@@ -233,25 +233,30 @@ async def create_wishlist_item(
 
     partner = next((m for m in couple.members if m.id != current_user.id), None)
     if partner is not None:
+        role = space_actor_role(couple.space_type)
         if category == "gifts":
             price_part = f" ({serialized['price_display']})" if serialized["price_display"] else ""
             prio_part = " [Очень хочу]" if item.priority == "high" else ""
-            msg = (
-                f"{current_user.display_name} добавил(а) новый подарок в вишлист: "
+            body_msg = (
+                f"{role} {current_user.display_name} добавил(а) новый подарок в вишлист: "
                 f"«{item.title}»{price_part}{prio_part}."
             )
         elif category == "watch":
-            msg = (
-                f"{current_user.display_name} добавил(а) в список «Посмотреть»: "
+            body_msg = (
+                f"{role} {current_user.display_name} добавил(а) в список «Посмотреть»: "
                 f"«{item.title}»."
             )
         else:
             prio_part = " [Главная мечта]" if item.priority == "high" else ""
-            msg = (
-                f"{current_user.display_name} добавил(а) новую мечту: "
+            body_msg = (
+                f"{role} {current_user.display_name} добавил(а) новую мечту: "
                 f"«{item.title}»{prio_part}."
             )
-        background_tasks.add_task(send_telegram_message, partner.telegram_id, msg)
+        background_tasks.add_task(
+            send_telegram_message,
+            partner.telegram_id,
+            format_space_notification(couple.name, couple.space_type, body_msg),
+        )
 
     return {"item": serialized}
 

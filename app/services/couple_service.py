@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Couple, CoupleMember, Pet, User
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 VALID_SPACE_TYPES = {"couple", "friend"}
@@ -155,11 +155,15 @@ async def join_couple_by_code(
     await db.refresh(couple, attribute_names=["members"])
 
     if partner is not None:
+        role = space_actor_role(couple.space_type)
         kind_phrase = "вашему пространству друзей" if couple.space_type == "friend" else "вашей паре"
+        body = (
+            f"{role} {user.display_name} присоединился к {kind_phrase} в Hedgieship. "
+            "Заходите вместе заботиться о вашем питомце."
+        )
         await send_telegram_message(
             partner.telegram_id,
-            f"{user.display_name} присоединился к {kind_phrase} «{couple.name}» в Hedgieship. "
-            "Заходите вместе заботиться о вашем питомце.",
+            format_space_notification(couple.name, couple.space_type, body),
         )
 
     return couple, partner

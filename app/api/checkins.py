@@ -21,7 +21,7 @@ from app.services.checkin_logic import (
     get_week_start,
     validate_answers,
 )
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
 
@@ -88,20 +88,27 @@ async def submit_current_week_checkin(
     partner = next((m for m in couple.members if m.id != current_user.id), None)
 
     if partner is not None and is_first_submission:
+        role = space_actor_role(couple.space_type)
         week_lbl = format_week_range(ws)
         if overview["current_week"]["both_completed"]:
+            body_msg = (
+                f"{role} {current_user.display_name} тоже прошёл(а) еженедельный опрос ({week_lbl}). "
+                "Ответы обоих открыты — заходите посмотреть сравнение и графики."
+            )
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,
-                f"{current_user.display_name} тоже прошёл(а) еженедельный опрос ({week_lbl}). "
-                "Ответы обоих партнёров открыты — заходите посмотреть сравнение и графики.",
+                format_space_notification(couple.name, couple.space_type, body_msg),
             )
         else:
+            body_msg = (
+                f"{role} {current_user.display_name} прошёл(а) еженедельный опрос ({week_lbl}). "
+                "Ответьте на 10 вопросов, чтобы открыть ответы друг друга."
+            )
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,
-                f"{current_user.display_name} прошёл(а) еженедельный опрос пары ({week_lbl}). "
-                "Ответьте на 10 вопросов, чтобы открыть ответы друг друга.",
+                format_space_notification(couple.name, couple.space_type, body_msg),
             )
 
     return overview

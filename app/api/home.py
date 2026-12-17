@@ -163,6 +163,8 @@ async def add_shopping_item(
             partner.telegram_id,
             "shopping",
             item_line,
+            couple.name,
+            couple.space_type,
         )
 
     return {
@@ -281,6 +283,8 @@ async def add_todo_item(
             partner.telegram_id,
             "todos",
             item_line,
+            couple.name,
+            couple.space_type,
         )
 
     return {

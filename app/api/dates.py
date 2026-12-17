@@ -15,7 +15,7 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import ImportantDate, User
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 from app.services.pet_logic import format_date_ru
 
 router = APIRouter(prefix="/dates", tags=["dates"])
@@ -102,13 +102,18 @@ async def create_date(
 
     partner = next((m for m in couple.members if m.id != current_user.id), None)
     if partner is not None:
+        role = space_actor_role(couple.space_type)
         date_str = f"{format_date_ru(item.event_date)} {item.event_date.year}"
         recur_str = "каждый год" if item.is_recurring else "разовое событие"
-        msg = (
-            f"{current_user.display_name} добавил(а) важную дату: "
+        body_msg = (
+            f"{role} {current_user.display_name} добавил(а) важную дату: "
             f"«{item.title}» ({date_str}, {recur_str})."
         )
-        background_tasks.add_task(send_telegram_message, partner.telegram_id, msg)
+        background_tasks.add_task(
+            send_telegram_message,
+            partner.telegram_id,
+            format_space_notification(couple.name, couple.space_type, body_msg),
+        )
 
     return {"date": data}
 

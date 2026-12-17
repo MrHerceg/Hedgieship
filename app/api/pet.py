@@ -13,7 +13,7 @@ from app.api.common import require_couple
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
-from app.services.notifier import send_telegram_message
+from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 from app.services.pet_logic import (
     SPECIES_META,
     VALID_SPECIES,
@@ -86,12 +86,16 @@ async def freeze_streak_day(
     pet_state = result["pet"]
 
     if partner_tg_id:
+        role = space_actor_role(couple.space_type)
+        body_msg = (
+            f"{role} {current_user.display_name} использовал(а) заморозку огонька за {freeze_label}. "
+            f"Огонёк активности: {pet_state['streak_days']} дн. "
+            f"Осталось заморозок: {pet_state['freezes_remaining']} из {pet_state['freezes_total']}."
+        )
         background_tasks.add_task(
             send_telegram_message,
             partner_tg_id,
-            f"{current_user.display_name} использовал(а) заморозку огонька за {freeze_label}. "
-            f"Огонёк активности: {pet_state['streak_days']} дн. "
-            f"Осталось заморозок: {pet_state['freezes_remaining']} из {pet_state['freezes_total']}.",
+            format_space_notification(couple.name, couple.space_type, body_msg),
         )
 
     return result
@@ -111,20 +115,30 @@ async def tap_pet(
     pet_state = result["pet"]
 
     if partner_tg_id:
+        role = space_actor_role(couple.space_type)
+        both_lbl = "Оба участника" if couple.space_type == "friend" else "Оба партнёра"
         if result["both_completed_now"]:
             msg = (
-                f"Оба партнёра покормили питомца {pet_state['name']} (30/30 от каждого). "
+                f"{both_lbl} покормили питомца {pet_state['name']} (30/30 от каждого). "
                 f"Огонёк активности: {pet_state['streak_days']} дн."
             )
             if result["evolved"]:
                 msg += f" Ваш питомец подрос и стал: {result['new_stage_label']}."
-            background_tasks.add_task(send_telegram_message, partner_tg_id, msg)
+            background_tasks.add_task(
+                send_telegram_message,
+                partner_tg_id,
+                format_space_notification(couple.name, couple.space_type, msg),
+            )
         elif result["user_completed_now"] and not pet_state["partner_done"]:
             msg = (
-                f"{current_user.display_name} покормил(а) питомца {pet_state['name']} (30/30). "
+                f"{role} {current_user.display_name} покормил(а) питомца {pet_state['name']} (30/30). "
                 "Остались твои 30 тапов на сегодня, чтобы огонёк активности не погас."
             )
-            background_tasks.add_task(send_telegram_message, partner_tg_id, msg)
+            background_tasks.add_task(
+                send_telegram_message,
+                partner_tg_id,
+                format_space_notification(couple.name, couple.space_type, msg),
+            )
 
     return result
 
@@ -162,11 +176,13 @@ async def update_pet(
     if species_changed:
         partner = next((m for m in couple.members if m.id != current_user.id), None)
         if partner is not None:
+            role = space_actor_role(couple.space_type)
             sp_label = SPECIES_META[pet.species]["label"]
+            body_msg = f"{role} {current_user.display_name} сменил(а) образ вашего питомца {pet.name} на: {sp_label}."
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,
-                f"{current_user.display_name} сменил(а) образ вашего питомца {pet.name} на: {sp_label}.",
+                format_space_notification(couple.name, couple.space_type, body_msg),
             )
 
     return {"pet": state}

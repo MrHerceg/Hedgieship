@@ -115,22 +115,46 @@ async def edit_telegram_message(
         return False
 
 
-def _format_batch_message(actor_name: str, kind: str, items: list[str]) -> str:
+def space_actor_role(space_type: str | None) -> str:
+    """Return Russian actor prefix matching the space type ('Ваш друг' or 'Ваш партнёр')."""
+    return "Ваш друг" if (space_type or "couple").strip().lower() == "friend" else "Ваш партнёр"
+
+
+def format_space_notification(
+    space_name: str,
+    space_type: str | None,
+    body: str,
+) -> str:
+    """Prepend space header so users with multiple spaces always see which space triggered the alert."""
+    type_lbl = "Друг" if (space_type or "couple").strip().lower() == "friend" else "Пара"
+    clean_name = (space_name or "Hedgieship").strip()
+    return f"Пространство «{clean_name}» ({type_lbl})\n\n{body}"
+
+
+def _format_batch_message(
+    actor_name: str,
+    kind: str,
+    items: list[str],
+    space_name: str = "",
+    space_type: str = "couple",
+) -> str:
     count = len(items)
+    role = space_actor_role(space_type)
     if kind == "shopping":
         header = (
-            f"{actor_name} добавил(а) в список покупок:"
+            f"{role} {actor_name} добавил(а) в список покупок:"
             if count == 1
-            else f"{actor_name} добавил(а) в список покупок ({count}):"
+            else f"{role} {actor_name} добавил(а) в список покупок ({count}):"
         )
     else:
         header = (
-            f"{actor_name} добавил(а) в список дел:"
+            f"{role} {actor_name} добавил(а) в список дел:"
             if count == 1
-            else f"{actor_name} добавил(а) в список дел ({count}):"
+            else f"{role} {actor_name} добавил(а) в список дел ({count}):"
         )
     bullets = "\n".join(f"- {line}" for line in items)
-    return f"{header}\n{bullets}"
+    body = f"{header}\n{bullets}"
+    return format_space_notification(space_name, space_type, body) if space_name else body
 
 
 async def notify_partner_list_addition(
@@ -140,6 +164,8 @@ async def notify_partner_list_addition(
     recipient_telegram_id: int,
     kind: str,
     item_line: str,
+    space_name: str = "",
+    space_type: str = "couple",
 ) -> None:
     """Send or edit a single batched Telegram message for shopping/todo additions to avoid spam."""
     if not settings.bot_token or recipient_telegram_id < 10000:
@@ -175,7 +201,7 @@ async def notify_partner_list_addition(
 
                 if len(existing_items) < MAX_BATCH_ITEMS:
                     updated_items = [*existing_items, item_line]
-                    text = _format_batch_message(actor_name, kind, updated_items)
+                    text = _format_batch_message(actor_name, kind, updated_items, space_name, space_type)
                     edited = await edit_telegram_message(
                         telegram_id=recipient_telegram_id,
                         message_id=batch.telegram_message_id,
@@ -189,7 +215,7 @@ async def notify_partner_list_addition(
 
             # Start a fresh batch message (either first time, window expired, or old message deleted)
             fresh_items = [item_line]
-            text = _format_batch_message(actor_name, kind, fresh_items)
+            text = _format_batch_message(actor_name, kind, fresh_items, space_name, space_type)
             msg_id = await send_telegram_message(recipient_telegram_id, text)
             if not msg_id:
                 return
