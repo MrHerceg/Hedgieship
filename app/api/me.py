@@ -168,7 +168,7 @@ async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Re
         return Response(
             content=cached[1],
             media_type=cached[2],
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={"Cache-Control": "public, max-age=86400"},
         )
 
     res = await db.execute(select(User).where(User.telegram_id == telegram_id))
@@ -196,11 +196,11 @@ async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Re
 
             content_type = img_resp.headers.get("content-type", "image/jpeg")
             data = img_resp.content
-            _avatar_cache[telegram_id] = (now + 3600, data, content_type)
+            _avatar_cache[telegram_id] = (now + 21600, data, content_type)
             return Response(
                 content=data,
                 media_type=content_type,
-                headers={"Cache-Control": "public, max-age=3600"},
+                headers={"Cache-Control": "public, max-age=86400"},
             )
     except HTTPException:
         raise

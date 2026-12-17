@@ -93,6 +93,7 @@ async def upsert_telegram_user(
     user = result.scalar_one_or_none()
     now = datetime.utcnow()
 
+    dirty = False
     if user is None:
         user = User(
             telegram_id=telegram_id,
@@ -102,21 +103,21 @@ async def upsert_telegram_user(
         )
         db.add(user)
         await db.flush()
+        dirty = True
     else:
-        changed = False
         new_first = (first_name or user.first_name)[:128]
         new_last = last_name[:128] if last_name else None
         new_username = username[:128] if username else None
         if user.first_name != new_first:
             user.first_name = new_first
-            changed = True
+            dirty = True
         if user.last_name != new_last:
             user.last_name = new_last
-            changed = True
+            dirty = True
         if user.username != new_username:
             user.username = new_username
-            changed = True
-        if changed:
+            dirty = True
+        if dirty:
             await db.flush()
 
     if refresh_avatar and (
@@ -127,9 +128,11 @@ async def upsert_telegram_user(
             user.avatar_file_id = file_id
         user.avatar_checked_at = now
         await db.flush()
+        dirty = True
 
-    await db.commit()
-    await db.refresh(user)
+    if dirty:
+        await db.commit()
+        await db.refresh(user)
     return user
 
 

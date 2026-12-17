@@ -3,15 +3,34 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import mimetypes
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.config import settings
 from app.database import engine, init_db
+
+# Ensure Windows Python mimetypes always serves .webp as image/webp (not text/plain)
+mimetypes.add_type("image/webp", ".webp")
+
+
+class CachedStaticFiles(StaticFiles):
+    """Serve versioned static assets and UUID-named uploads with long-lived HTTP caching."""
+
+    def __init__(self, *args, cache_control: str = "public, max-age=2592000, immutable", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cache_control = cache_control
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = self.cache_control
+        return response
 
 
 @asynccontextmanager
@@ -28,6 +47,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    application.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -39,8 +59,8 @@ def create_app() -> FastAPI:
     application.include_router(api_router)
 
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
-    application.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
-    application.mount("/uploads", StaticFiles(directory=str(settings.uploads_dir)), name="uploads")
+    application.mount("/static", CachedStaticFiles(directory=str(settings.static_dir)), name="static")
+    application.mount("/uploads", CachedStaticFiles(directory=str(settings.uploads_dir)), name="uploads")
 
     @application.get("/health")
     async def health() -> dict[str, str]:
