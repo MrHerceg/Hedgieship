@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from app.api.common import require_couple, serialize_user
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import ShoppingItem, TodoItem, User
+from app.services.notifier import notify_partner_list_addition
 
 router = APIRouter(prefix="/home", tags=["home"])
 
@@ -130,6 +131,7 @@ async def get_home_data(
 @router.post("/shopping", status_code=status.HTTP_201_CREATED)
 async def add_shopping_item(
     body: CreateShoppingRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -148,6 +150,20 @@ async def add_shopping_item(
     db.add(item)
     await db.commit()
     await db.refresh(item)
+
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if partner is not None:
+        item_line = f"{item.title} ({item.category})"
+        background_tasks.add_task(
+            notify_partner_list_addition,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
+            partner.telegram_id,
+            "shopping",
+            item_line,
+        )
+
     return {
         "item": {
             "id": item.id,
@@ -233,6 +249,7 @@ async def clear_bought_shopping(
 @router.post("/todos", status_code=status.HTTP_201_CREATED)
 async def add_todo_item(
     body: CreateTodoRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -251,6 +268,20 @@ async def add_todo_item(
     db.add(item)
     await db.commit()
     await db.refresh(item)
+
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if partner is not None:
+        item_line = f"{item.title} [Важное]" if item.priority == "high" else item.title
+        background_tasks.add_task(
+            notify_partner_list_addition,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
+            partner.telegram_id,
+            "todos",
+            item_line,
+        )
+
     return {
         "item": {
             "id": item.id,

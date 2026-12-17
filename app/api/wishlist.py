@@ -8,7 +8,7 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import Couple, User, WishlistItem
+from app.services.notifier import send_telegram_message
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
@@ -201,6 +202,7 @@ async def upload_wishlist_image(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_wishlist_item(
     body: CreateWishlistRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -226,7 +228,31 @@ async def create_wishlist_item(
     await db.commit()
     await db.refresh(item)
     members_map = {current_user.id: serialize_user(current_user)}
-    return {"item": _serialize_wish(item, current_user, couple, members_map)}
+    serialized = _serialize_wish(item, current_user, couple, members_map)
+
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if partner is not None:
+        if category == "gifts":
+            price_part = f" ({serialized['price_display']})" if serialized["price_display"] else ""
+            prio_part = " [Очень хочу]" if item.priority == "high" else ""
+            msg = (
+                f"{current_user.display_name} добавил(а) новый подарок в вишлист: "
+                f"«{item.title}»{price_part}{prio_part}."
+            )
+        elif category == "watch":
+            msg = (
+                f"{current_user.display_name} добавил(а) в список «Посмотреть»: "
+                f"«{item.title}»."
+            )
+        else:
+            prio_part = " [Главная мечта]" if item.priority == "high" else ""
+            msg = (
+                f"{current_user.display_name} добавил(а) новую мечту: "
+                f"«{item.title}»{prio_part}."
+            )
+        background_tasks.add_task(send_telegram_message, partner.telegram_id, msg)
+
+    return {"item": serialized}
 
 
 @router.patch("/{item_id}")

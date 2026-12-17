@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,8 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import ImportantDate, User
+from app.services.notifier import send_telegram_message
+from app.services.pet_logic import format_date_ru
 
 router = APIRouter(prefix="/dates", tags=["dates"])
 
@@ -76,6 +78,7 @@ async def list_dates(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_date(
     body: CreateDateRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -96,6 +99,17 @@ async def create_date(
     await db.refresh(item)
     data = _serialize_date(item, settings.today_local())
     data.pop("_sort", None)
+
+    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if partner is not None:
+        date_str = f"{format_date_ru(item.event_date)} {item.event_date.year}"
+        recur_str = "каждый год" if item.is_recurring else "разовое событие"
+        msg = (
+            f"{current_user.display_name} добавил(а) важную дату: "
+            f"«{item.title}» ({date_str}, {recur_str})."
+        )
+        background_tasks.add_task(send_telegram_message, partner.telegram_id, msg)
+
     return {"date": data}
 
 
