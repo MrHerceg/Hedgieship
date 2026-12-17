@@ -194,26 +194,216 @@
   }
 
   // =========================================================================
-  // Bottom Sheet System
+  // Bottom Sheet System (Locked X-axis + Tactile Drag-to-Dismiss Handle)
   // =========================================================================
+  let sheetCleanup = null;
+  let sheetDismissTimer = null;
+
   function openSheet(htmlContent, onMount) {
-    els.sheetPanel.innerHTML = `<div class="sheet-handle"></div>${htmlContent}`;
+    if (sheetDismissTimer) {
+      clearTimeout(sheetDismissTimer);
+      sheetDismissTimer = null;
+    }
+    if (sheetCleanup) {
+      sheetCleanup();
+      sheetCleanup = null;
+    }
+
+    els.sheetPanel.classList.remove("dragging");
+    els.sheetPanel.style.transition = "";
+    els.sheetPanel.style.transform = "";
+    els.sheetBackdrop.style.backgroundColor = "";
+    els.sheetBackdrop.style.opacity = "";
+
+    els.sheetPanel.innerHTML =
+      `<div class="sheet-drag-zone" data-sheet-drag role="button" tabindex="0" aria-label="Потяните вниз, чтобы скрыть панель">` +
+      `<div class="sheet-handle"></div>` +
+      `</div>${htmlContent}`;
+    els.sheetPanel.scrollTop = 0;
+    els.sheetPanel.scrollLeft = 0;
     els.sheetBackdrop.classList.remove("hidden");
-    document.body.style.overflow = "hidden";
+    document.body.classList.add("sheet-open");
 
     const closeBtn = els.sheetPanel.querySelector("[data-close-sheet]");
-    if (closeBtn) closeBtn.addEventListener("click", closeSheet);
+    if (closeBtn) closeBtn.addEventListener("click", () => dismissSheetAnimated());
+
+    sheetCleanup = attachSheetDrag(els.sheetPanel, els.sheetBackdrop);
     if (onMount) onMount(els.sheetPanel);
   }
 
+  function dismissSheetAnimated() {
+    if (els.sheetBackdrop.classList.contains("hidden")) return;
+    els.sheetPanel.classList.remove("dragging");
+    els.sheetPanel.style.transition = "transform 0.22s cubic-bezier(0.32, 0.72, 0, 1)";
+    els.sheetPanel.style.transform = "translate3d(0, 102%, 0)";
+    els.sheetBackdrop.style.backgroundColor = "rgba(42, 28, 40, 0)";
+    sheetDismissTimer = setTimeout(() => {
+      sheetDismissTimer = null;
+      closeSheet();
+    }, 215);
+  }
+
   function closeSheet() {
+    if (sheetDismissTimer) {
+      clearTimeout(sheetDismissTimer);
+      sheetDismissTimer = null;
+    }
+    if (sheetCleanup) {
+      sheetCleanup();
+      sheetCleanup = null;
+    }
     els.sheetBackdrop.classList.add("hidden");
+    els.sheetBackdrop.style.backgroundColor = "";
+    els.sheetBackdrop.style.opacity = "";
+    els.sheetPanel.classList.remove("dragging");
+    els.sheetPanel.style.transition = "";
+    els.sheetPanel.style.transform = "";
     els.sheetPanel.innerHTML = "";
-    document.body.style.overflow = "";
+    document.body.classList.remove("sheet-open");
+  }
+
+  function attachSheetDrag(panel, backdrop) {
+    const dragZone = panel.querySelector("[data-sheet-drag]");
+    const header = panel.querySelector(".sheet-header");
+
+    let active = false;
+    let dragging = false;
+    let startedOnHandle = false;
+    let startedOnDragZone = false;
+    let startY = 0;
+    let startX = 0;
+    let currentDy = 0;
+    let startTime = 0;
+
+    function isInteractiveTarget(target) {
+      return Boolean(target && target.closest("button, a, input, select, textarea, label"));
+    }
+
+    function beginDrag(clientX, clientY, target) {
+      const onHandle = Boolean(dragZone && dragZone.contains(target));
+      const onHeader = Boolean(header && header.contains(target) && !isInteractiveTarget(target));
+      const atTopOfPanel = panel.scrollTop <= 1 && !isInteractiveTarget(target);
+      if (!onHandle && !onHeader && !atTopOfPanel) return false;
+
+      active = true;
+      dragging = false;
+      startedOnDragZone = onHandle;
+      startedOnHandle = onHandle || onHeader;
+      startX = clientX;
+      startY = clientY;
+      currentDy = 0;
+      startTime = Date.now();
+      return true;
+    }
+
+    function moveDrag(clientX, clientY, ev) {
+      if (!active) return;
+      const dy = clientY - startY;
+      const dx = clientX - startX;
+
+      // Cancel if user tries to scroll up inside panel content
+      if (!dragging) {
+        if (!startedOnHandle && (panel.scrollTop > 1 || dy <= 6 || Math.abs(dx) > dy)) {
+          active = false;
+          return;
+        }
+        if (startedOnHandle && dy <= 2) {
+          if (ev.cancelable) ev.preventDefault();
+          return;
+        }
+        dragging = true;
+        panel.classList.add("dragging");
+        panel.style.animation = "none";
+        panel.style.transition = "none";
+      }
+
+      if (ev.cancelable) ev.preventDefault();
+      currentDy = Math.max(0, dy);
+      panel.style.transform = `translate3d(0, ${currentDy}px, 0)`;
+
+      const progress = Math.min(1, currentDy / Math.max(240, panel.offsetHeight * 0.65));
+      backdrop.style.backgroundColor = `rgba(42, 28, 40, ${(0.36 * (1 - progress)).toFixed(3)})`;
+    }
+
+    function endDrag() {
+      if (!active) return;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = currentDy / elapsed;
+      const wasDragging = dragging;
+      const wasHandleTap = startedOnDragZone && !wasDragging && elapsed < 260;
+
+      active = false;
+      dragging = false;
+      panel.classList.remove("dragging");
+
+      if (wasHandleTap) {
+        haptic("impact", "light");
+        dismissSheetAnimated();
+        return;
+      }
+
+      if (!wasDragging) return;
+
+      const closeThreshold = Math.min(110, panel.offsetHeight * 0.24);
+      if (currentDy > closeThreshold || (currentDy > 36 && velocity > 0.45)) {
+        haptic("impact", "light");
+        dismissSheetAnimated();
+      } else {
+        panel.style.transition = "transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)";
+        panel.style.transform = "translate3d(0, 0, 0)";
+        backdrop.style.backgroundColor = "rgba(42, 28, 40, 0.36)";
+      }
+    }
+
+    function onTouchStart(ev) {
+      if (ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      beginDrag(t.clientX, t.clientY, ev.target);
+    }
+
+    function onTouchMove(ev) {
+      if (!active || ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      moveDrag(t.clientX, t.clientY, ev);
+    }
+
+    function onMouseDown(ev) {
+      if (ev.button !== 0) return;
+      if (!dragZone || !dragZone.contains(ev.target)) return;
+      beginDrag(ev.clientX, ev.clientY, ev.target);
+    }
+
+    function onMouseMove(ev) {
+      if (!active) return;
+      moveDrag(ev.clientX, ev.clientY, ev);
+    }
+
+    function onMouseUp() {
+      if (!active) return;
+      endDrag();
+    }
+
+    panel.addEventListener("touchstart", onTouchStart, { passive: true });
+    panel.addEventListener("touchmove", onTouchMove, { passive: false });
+    panel.addEventListener("touchend", endDrag, { passive: true });
+    panel.addEventListener("touchcancel", endDrag, { passive: true });
+    panel.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+
+    return () => {
+      panel.removeEventListener("touchstart", onTouchStart);
+      panel.removeEventListener("touchmove", onTouchMove);
+      panel.removeEventListener("touchend", endDrag);
+      panel.removeEventListener("touchcancel", endDrag);
+      panel.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
   }
 
   els.sheetBackdrop.addEventListener("click", (ev) => {
-    if (ev.target === els.sheetBackdrop) closeSheet();
+    if (ev.target === els.sheetBackdrop) dismissSheetAnimated();
   });
 
   // =========================================================================
@@ -2182,8 +2372,11 @@
       try {
         tg.ready();
         tg.expand();
+        if (typeof tg.disableVerticalSwipes === "function") {
+          tg.disableVerticalSwipes();
+        }
       } catch (_) {
-        // Ignore
+        // Ignore on older clients
       }
     }
     initChrome();
@@ -2192,3 +2385,4 @@
 
   document.addEventListener("DOMContentLoaded", boot);
 })();
+
