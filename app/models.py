@@ -53,6 +53,7 @@ class Couple(Base):
         "User",
         secondary="couple_members",
         lazy="selectin",
+        passive_deletes=True,
     )
     pet: Mapped[Pet | None] = relationship("Pet", back_populates="couple", uselist=False, lazy="selectin")
 

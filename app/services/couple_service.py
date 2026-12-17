@@ -202,11 +202,8 @@ async def leave_space(db: AsyncSession, user: User, couple_id: int) -> Couple | 
 
     remaining_members = await get_space_members(db, couple_id)
     if not remaining_members:
-        c_res = await db.execute(select(Couple).where(Couple.id == couple_id))
-        c_obj = c_res.scalar_one_or_none()
-        if c_obj is not None:
-            await db.delete(c_obj)
-            await db.flush()
+        await db.execute(delete(Couple).where(Couple.id == couple_id))
+        await db.flush()
 
     await db.commit()
     return next_active
