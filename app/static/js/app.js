@@ -68,6 +68,7 @@
     bottomNav: document.getElementById("bottom-nav"),
     sheetBackdrop: document.getElementById("sheet-backdrop"),
     sheetPanel: document.getElementById("sheet-panel"),
+    cropOverlay: document.getElementById("crop-overlay"),
     toastContainer: document.getElementById("toast-container"),
   };
 
@@ -413,6 +414,304 @@
   els.sheetBackdrop.addEventListener("click", (ev) => {
     if (ev.target === els.sheetBackdrop) dismissSheetAnimated();
   });
+
+  // =========================================================================
+  // Interactive Photo Cropper Overlay (Pan, Pinch/Slider Zoom, Rotate, Ratios)
+  // =========================================================================
+  function openImageCropper(imageSource, defaultRatio, onConfirm) {
+    const RATIOS = [
+      { id: "square", label: "1:1", w: 268, h: 268, outW: 840, outH: 840 },
+      { id: "landscape", label: "4:3", w: 284, h: 213, outW: 880, outH: 660 },
+      { id: "poster", label: "3:4", w: 216, h: 288, outW: 660, outH: 880 },
+    ];
+
+    let activeRatio = RATIOS.find((r) => r.id === defaultRatio) || RATIOS[0];
+    let rotation = 0; // 0, 90, 180, 270
+    let zoom = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    const rawImg = new Image();
+    rawImg.crossOrigin = "anonymous";
+    let orientedCanvas = null;
+
+    function buildOrientedCanvas() {
+      const natW = rawImg.naturalWidth || 1;
+      const natH = rawImg.naturalHeight || 1;
+      const swapped = rotation === 90 || rotation === 270;
+      const cw = swapped ? natH : natW;
+      const ch = swapped ? natW : natH;
+      const c = document.createElement("canvas");
+      c.width = cw;
+      c.height = ch;
+      const ctx = c.getContext("2d");
+      ctx.translate(cw / 2, ch / 2);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.drawImage(rawImg, -natW / 2, -natH / 2);
+      orientedCanvas = c;
+    }
+
+    function getMetrics() {
+      const srcW = orientedCanvas ? orientedCanvas.width : 1;
+      const srcH = orientedCanvas ? orientedCanvas.height : 1;
+      const vw = activeRatio.w;
+      const vh = activeRatio.h;
+      const baseScale = Math.max(vw / srcW, vh / srcH);
+      const scale = baseScale * zoom;
+      const drawW = srcW * scale;
+      const drawH = srcH * scale;
+      const maxOffX = Math.max(0, (drawW - vw) / 2);
+      const maxOffY = Math.max(0, (drawH - vh) / 2);
+      return { srcW, srcH, vw, vh, scale, drawW, drawH, maxOffX, maxOffY };
+    }
+
+    function clampOffsets() {
+      const { maxOffX, maxOffY } = getMetrics();
+      offsetX = Math.max(-maxOffX, Math.min(maxOffX, offsetX));
+      offsetY = Math.max(-maxOffY, Math.min(maxOffY, offsetY));
+    }
+
+    function closeCropper() {
+      els.cropOverlay.classList.add("hidden");
+      els.cropOverlay.innerHTML = "";
+    }
+
+    els.cropOverlay.innerHTML = `
+      <div class="crop-dialog">
+        <div class="sheet-header" style="margin-bottom: 0;">
+          <h3 class="sheet-title">Кадрирование фото</h3>
+          <button type="button" class="sheet-close-btn" id="crop-close-btn">${ICONS.close}</button>
+        </div>
+
+        <div class="crop-stage-wrap">
+          <div class="crop-viewport" id="crop-viewport" style="width:${activeRatio.w}px;height:${activeRatio.h}px;">
+            <canvas id="crop-canvas" class="crop-canvas"></canvas>
+            <div class="crop-grid-lines"></div>
+          </div>
+        </div>
+
+        <p class="crop-hint">Передвигайте фото пальцем и регулируйте масштаб</p>
+
+        <div class="crop-controls-row">
+          <span style="font-size: 12px; font-weight: 800; color: var(--text-secondary);">Зум</span>
+          <input id="crop-zoom-slider" class="crop-zoom-slider" type="range" min="1" max="3" step="0.02" value="1" />
+          <span id="crop-zoom-val" class="crop-zoom-val">1.0x</span>
+        </div>
+
+        <div class="crop-ratio-row">
+          <div class="crop-ratio-pills">
+            ${RATIOS.map(
+              (r) => `
+              <button type="button" class="filter-pill ${r.id === activeRatio.id ? "active" : ""}"
+                      style="height: 32px; padding: 0 11px; font-size: 12px;" data-crop-ratio="${r.id}">
+                ${r.label}
+              </button>`
+            ).join("")}
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="crop-rotate-btn" aria-label="Повернуть на 90 градусов">
+            ${ICONS.rotateCw}
+            <span>90°</span>
+          </button>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-outline" id="crop-cancel-btn">Отмена</button>
+          <button type="button" class="btn btn-primary" id="crop-apply-btn">Применить</button>
+        </div>
+      </div>
+    `;
+    els.cropOverlay.classList.remove("hidden");
+
+    const viewport = document.getElementById("crop-viewport");
+    const canvas = document.getElementById("crop-canvas");
+    const ctx = canvas.getContext("2d");
+    const zoomSlider = document.getElementById("crop-zoom-slider");
+    const zoomVal = document.getElementById("crop-zoom-val");
+    const applyBtn = document.getElementById("crop-apply-btn");
+
+    function drawPreview() {
+      if (!orientedCanvas) return;
+      clampOffsets();
+      const { vw, vh, drawW, drawH } = getMetrics();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      viewport.style.width = `${vw}px`;
+      viewport.style.height = `${vh}px`;
+      if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
+        canvas.width = Math.round(vw * dpr);
+        canvas.height = Math.round(vh * dpr);
+      }
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#1f1920";
+      ctx.fillRect(0, 0, vw, vh);
+      const dx = vw / 2 + offsetX - drawW / 2;
+      const dy = vh / 2 + offsetY - drawH / 2;
+      ctx.drawImage(orientedCanvas, dx, dy, drawW, drawH);
+      ctx.restore();
+
+      zoomSlider.value = String(zoom);
+      zoomVal.textContent = `${zoom.toFixed(1)}x`;
+    }
+
+    function exportCroppedDataUrl() {
+      const { vw, vh, scale, drawW, drawH } = getMetrics();
+      const out = document.createElement("canvas");
+      out.width = activeRatio.outW;
+      out.height = activeRatio.outH;
+      const outCtx = out.getContext("2d");
+
+      const sx = (drawW / 2 - vw / 2 - offsetX) / scale;
+      const sy = (drawH / 2 - vh / 2 - offsetY) / scale;
+      const sw = vw / scale;
+      const sh = vh / scale;
+
+      outCtx.fillStyle = "#ffffff";
+      outCtx.fillRect(0, 0, out.width, out.height);
+      outCtx.drawImage(orientedCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      return out.toDataURL("image/jpeg", 0.9);
+    }
+
+    // Pan & pinch-to-zoom handlers on viewport
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+
+    function touchDist(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    viewport.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (ev.touches.length === 1) {
+          dragging = true;
+          lastX = ev.touches[0].clientX;
+          lastY = ev.touches[0].clientY;
+        } else if (ev.touches.length === 2) {
+          dragging = false;
+          pinchStartDist = touchDist(ev.touches[0], ev.touches[1]);
+          pinchStartZoom = zoom;
+        }
+      },
+      { passive: true }
+    );
+
+    viewport.addEventListener(
+      "touchmove",
+      (ev) => {
+        if (ev.cancelable) ev.preventDefault();
+        if (ev.touches.length === 1 && dragging) {
+          const nx = ev.touches[0].clientX;
+          const ny = ev.touches[0].clientY;
+          offsetX += nx - lastX;
+          offsetY += ny - lastY;
+          lastX = nx;
+          lastY = ny;
+          drawPreview();
+        } else if (ev.touches.length === 2 && pinchStartDist > 0) {
+          const dist = touchDist(ev.touches[0], ev.touches[1]);
+          zoom = Math.max(1, Math.min(3, pinchStartZoom * (dist / pinchStartDist)));
+          drawPreview();
+        }
+      },
+      { passive: false }
+    );
+
+    viewport.addEventListener("touchend", () => {
+      dragging = false;
+      pinchStartDist = 0;
+    });
+
+    viewport.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      dragging = true;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+    });
+
+    const onWinMouseMove = (ev) => {
+      if (!dragging) return;
+      offsetX += ev.clientX - lastX;
+      offsetY += ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      drawPreview();
+    };
+    const onWinMouseUp = () => {
+      dragging = false;
+    };
+    window.addEventListener("mousemove", onWinMouseMove);
+    window.addEventListener("mouseup", onWinMouseUp);
+
+    function cleanupAndClose() {
+      window.removeEventListener("mousemove", onWinMouseMove);
+      window.removeEventListener("mouseup", onWinMouseUp);
+      closeCropper();
+    }
+
+    zoomSlider.addEventListener("input", () => {
+      zoom = Math.max(1, Math.min(3, Number(zoomSlider.value) || 1));
+      drawPreview();
+    });
+
+    els.cropOverlay.querySelectorAll("[data-crop-ratio]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-crop-ratio");
+        const found = RATIOS.find((r) => r.id === id);
+        if (!found) return;
+        haptic("select");
+        activeRatio = found;
+        offsetX = 0;
+        offsetY = 0;
+        els.cropOverlay.querySelectorAll("[data-crop-ratio]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-crop-ratio") === id);
+        });
+        drawPreview();
+      });
+    });
+
+    document.getElementById("crop-rotate-btn").addEventListener("click", () => {
+      haptic("select");
+      rotation = (rotation + 90) % 360;
+      offsetX = 0;
+      offsetY = 0;
+      buildOrientedCanvas();
+      drawPreview();
+    });
+
+    document.getElementById("crop-close-btn").addEventListener("click", cleanupAndClose);
+    document.getElementById("crop-cancel-btn").addEventListener("click", cleanupAndClose);
+
+    applyBtn.addEventListener("click", async () => {
+      if (!orientedCanvas) return;
+      applyBtn.disabled = true;
+      applyBtn.textContent = "Загружаем...";
+      try {
+        const dataUrl = exportCroppedDataUrl();
+        await onConfirm(dataUrl);
+        haptic("notify", "success");
+        cleanupAndClose();
+      } catch (err) {
+        showToast(err.message || "Не удалось сохранить фото");
+        applyBtn.disabled = false;
+        applyBtn.textContent = "Применить";
+      }
+    });
+
+    rawImg.onload = () => {
+      buildOrientedCanvas();
+      drawPreview();
+    };
+    rawImg.onerror = () => {
+      showToast("Не удалось открыть изображение для обрезки");
+      cleanupAndClose();
+    };
+    rawImg.src = imageSource;
+  }
 
   // =========================================================================
   // Header & Navigation Setup
@@ -2440,12 +2739,22 @@
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div style="font-weight: 700; font-size: 13.5px;" id="wish-upload-label">
-                  ${uploadedImageUrl ? "Заменить фото" : "Загрузить фото с устройства"}
+                  ${uploadedImageUrl ? "Заменить фото" : "Загрузить и кадрировать фото"}
                 </div>
-                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 5 МБ</div>
+                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 5 МБ · обрезка и поворот</div>
               </div>
               <input type="file" id="wish-file-input" accept="image/*" class="hidden" />
             </label>
+            <div class="wish-photo-actions">
+              <button
+                type="button"
+                id="wish-recrop-btn"
+                class="btn btn-soft btn-sm ${uploadedImageUrl && uploadedImageUrl.startsWith("/uploads/") ? "" : "hidden"}"
+              >
+                ${ICONS.crop}
+                <span>Изменить кадрирование</span>
+              </button>
+            </div>
             <input
               name="image_url_input"
               id="wish-image-url-input"
@@ -2503,23 +2812,43 @@
 
         fileInput.addEventListener("change", () => {
           const file = fileInput.files && fileInput.files[0];
+          fileInput.value = "";
           if (!file) return;
-          uploadLabel.textContent = "Загружаем фото...";
           const reader = new FileReader();
-          reader.onload = async () => {
-            try {
-              const res = await API.uploadWishImage(String(reader.result));
-              uploadedImageUrl = res.image_url;
-              urlInput.value = "";
-              preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
-              uploadLabel.textContent = "Фото загружено";
-            } catch (err) {
-              uploadLabel.textContent = "Не удалось загрузить";
-              showToast(err.message);
-            }
+          reader.onload = () => {
+            const defaultRatio = activeCat === "watch" ? "poster" : "square";
+            openImageCropper(String(reader.result), defaultRatio, async (croppedDataUrl) => {
+              uploadLabel.textContent = "Загружаем фото...";
+              try {
+                const res = await API.uploadWishImage(croppedDataUrl);
+                uploadedImageUrl = res.image_url;
+                urlInput.value = "";
+                preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
+                uploadLabel.textContent = "Фото обрезано и загружено";
+                const recropBtn = panel.querySelector("#wish-recrop-btn");
+                if (recropBtn) recropBtn.classList.remove("hidden");
+              } catch (err) {
+                uploadLabel.textContent = "Не удалось загрузить";
+                throw err;
+              }
+            });
           };
           reader.readAsDataURL(file);
         });
+
+        const recropBtn = panel.querySelector("#wish-recrop-btn");
+        if (recropBtn) {
+          recropBtn.addEventListener("click", () => {
+            if (!uploadedImageUrl || !uploadedImageUrl.startsWith("/uploads/")) return;
+            const defaultRatio = activeCat === "watch" ? "poster" : "square";
+            openImageCropper(uploadedImageUrl, defaultRatio, async (croppedDataUrl) => {
+              const res = await API.uploadWishImage(croppedDataUrl);
+              uploadedImageUrl = res.image_url;
+              preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
+              uploadLabel.textContent = "Фото обновлено";
+            });
+          });
+        }
 
         panel.querySelector("#wish-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
