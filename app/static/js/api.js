@@ -86,6 +86,14 @@
 
     getCheckins: () => request("GET", "/checkins"),
     submitCheckin: (payload) => request("POST", "/checkins/current", payload),
+
+    getPlaces: () => request("GET", "/places"),
+    uploadPlaceImage: (dataUrl) => request("POST", "/places/upload-image", { data_url: dataUrl }),
+    createPlace: (payload) => request("POST", "/places", payload),
+    updatePlace: (id, payload) => request("PATCH", `/places/${id}`, payload),
+    revealPlace: (id) => request("POST", `/places/${id}/reveal`),
+    deletePlace: (id) => request("DELETE", `/places/${id}`),
+    randomPlace: (payload) => request("POST", "/places/random", payload),
   };
 })();
 

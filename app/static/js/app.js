@@ -38,12 +38,17 @@
     pet: null,
     moods: null,
     upcomingDates: [],
+    upcomingPlaces: [],
     checkinBrief: null,
     botUsername: "Hedgieship_bot",
 
     activeTab: "us",
     homeSubTab: "shopping", // shopping | todos
     shoppingFilter: "groceries", // groceries | other
+    placesSection: "date", // date | trip
+    placesStatusFilter: "planned", // planned | visited
+    placesKindFilter: "all", // all | planned | spontaneous
+    placesSearch: "",
     wishCategory: "gifts", // gifts | watch | dreams
     wishOwnerTab: "mine", // mine | partner (gifts)
     wishWatchFilter: "active", // active | done (watch)
@@ -59,6 +64,7 @@
     onboardingSpaceType: "couple",
 
     homeData: null,
+    placesData: null,
     wishlistData: null,
     datesData: null,
     checkinsData: null,
@@ -243,6 +249,9 @@
 
   function clearSpaceCaches() {
     state.homeData = null;
+    state.placesData = null;
+    state.upcomingPlaces = [];
+    state.placesSearch = "";
     state.wishlistData = null;
     state.datesData = null;
     state.checkinsData = null;
@@ -273,6 +282,7 @@
       updateHeader();
       await loadBootstrap();
       if (state.activeTab === "home") await loadHomeData();
+      else if (state.activeTab === "places") await loadPlacesData();
       else if (state.activeTab === "checkins") await loadCheckinsData();
       else if (state.activeTab === "wishlist") await loadWishlistData();
       else if (state.activeTab === "dates") await loadDatesData();
@@ -913,8 +923,9 @@
   async function switchTab(tab) {
     haptic("select");
     state.activeTab = tab;
+    const navTarget = tab === "checkins" ? "us" : tab;
     document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+      btn.classList.toggle("active", btn.getAttribute("data-tab") === navTarget);
     });
     window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -924,6 +935,9 @@
     } else if (tab === "home") {
       renderHomeView();
       await loadHomeData();
+    } else if (tab === "places") {
+      renderPlacesView();
+      await loadPlacesData();
     } else if (tab === "checkins") {
       renderCheckinsView();
       await loadCheckinsData();
@@ -948,6 +962,7 @@
       state.pet = data.pet;
       state.moods = data.moods;
       state.upcomingDates = data.upcoming_dates || [];
+      state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
       state.botUsername = data.bot_username || state.botUsername;
 
@@ -985,6 +1000,7 @@
       }
       state.moods = data.moods;
       state.upcomingDates = data.upcoming_dates || [];
+      state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
       updateHeader();
       if (state.activeTab === "us" && state.couple && state.pendingTaps === 0) {
@@ -999,6 +1015,15 @@
     try {
       state.homeData = await API.getHome();
       if (state.activeTab === "home") renderHomeView();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadPlacesData() {
+    try {
+      state.placesData = await API.getPlaces();
+      if (state.activeTab === "places") renderPlacesView();
     } catch (err) {
       showToast(err.message);
     }
@@ -1054,6 +1079,7 @@
     }
     if (state.activeTab === "us") renderUsView();
     else if (state.activeTab === "home") renderHomeView();
+    else if (state.activeTab === "places") renderPlacesView();
     else if (state.activeTab === "checkins") renderCheckinsView();
     else if (state.activeTab === "wishlist") renderWishlistView();
     else if (state.activeTab === "dates") renderDatesView();
@@ -1263,6 +1289,45 @@
           </div>`
       : "";
 
+    const upcomingPlacesHtml =
+      state.upcomingPlaces && state.upcomingPlaces.length > 0
+        ? `
+          <div class="card" style="padding: 16px;">
+            <div class="card-header-row" style="margin-bottom: 10px; align-items: center; gap: 10px;">
+              <h3 class="mood-card-title" style="margin: 0;">Ближайшие встречи</h3>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-go-places" style="white-space: nowrap; flex-shrink: 0;">Все места</button>
+            </div>
+            ${state.upcomingPlaces
+              .map((p) => {
+                const subBits = [];
+                if (p.date_label) subBits.push(p.date_label + (p.event_time ? ` · ${p.event_time}` : ""));
+                if (p.location) subBits.push(p.location);
+                const thumbClass = p.is_masked_surprise ? "is-mystery" : p.section === "trip" ? "is-trip" : "";
+                const thumbInner = p.is_masked_surprise
+                  ? ICONS.eyeOff
+                  : p.image_url
+                    ? `<img src="${esc(p.image_url)}" alt="${esc(p.title)}" />`
+                    : p.section === "trip"
+                      ? ICONS.compass
+                      : ICONS.mapPin;
+                return `
+                  <div class="upcoming-place-row" data-jump-place="${p.id}">
+                    <span class="upcoming-place-thumb ${thumbClass}">${thumbInner}</span>
+                    <div class="upcoming-place-info">
+                      <div class="upcoming-place-title">${esc(p.title)}</div>
+                      <div class="upcoming-place-sub">${esc(subBits.join(" · ") || "Запланировано")}</div>
+                    </div>
+                    ${
+                      p.countdown_text
+                        ? `<span class="date-countdown ${esc(p.countdown_kind)}">${esc(p.countdown_text)}</span>`
+                        : ""
+                    }
+                  </div>`;
+              })
+              .join("")}
+          </div>`
+        : "";
+
     const upcomingHtml =
       state.upcomingDates.length > 0
         ? `
@@ -1434,22 +1499,31 @@
                     <div class="checkin-banner-sub">
                       ${
                         state.checkinBrief.both_completed
-                          ? "Ответы обоих открыты — смотрите графики"
+                          ? "Ответы обоих открыты — смотрите графики и сравнение"
                           : state.checkinBrief.my_completed
                             ? `Ваши ответы сохранены, ждём ${esc(couple.partner ? couple.partner.display_name : "партнёра")}`
                             : state.checkinBrief.partner_completed
                               ? `${esc(couple.partner ? couple.partner.display_name : "Партнёр")} уже прошёл(а) опрос`
-                              : "10 вопросов от 1 до 10 о вашей неделе"
+                              : "10 вопросов от 1 до 10 о вашей неделе и графики"
                       }
                     </div>
                   </div>
                 </div>
-                <button type="button" class="btn ${state.checkinBrief.both_completed ? "btn-soft" : "btn-primary"} btn-sm" id="btn-open-weekly-checkin">
-                  ${state.checkinBrief.both_completed ? "Графики" : state.checkinBrief.my_completed ? "Статус" : "Пройти"}
-                </button>
+                <div class="checkin-banner-actions">
+                  <button type="button" class="btn ${state.checkinBrief.my_completed ? "btn-soft" : "btn-primary"} btn-sm" id="btn-open-weekly-checkin">
+                    ${ICONS.checklist}
+                    <span>${state.checkinBrief.both_completed ? "Ответы" : state.checkinBrief.my_completed ? "Статус" : "Пройти опрос"}</span>
+                  </button>
+                  <button type="button" class="btn ${state.checkinBrief.both_completed ? "btn-primary" : "btn-outline"} btn-sm" id="btn-open-weekly-charts">
+                    ${ICONS.chartLine}
+                    <span>Графики</span>
+                  </button>
+                </div>
               </div>`
             : ""
         }
+
+        ${upcomingPlacesHtml}
 
         ${upcomingHtml}
       </section>
@@ -1494,12 +1568,33 @@
       });
     });
 
+    const goPlaces = document.getElementById("btn-go-places");
+    if (goPlaces) goPlaces.addEventListener("click", () => switchTab("places"));
+    els.main.querySelectorAll("[data-jump-place]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const pid = Number(el.getAttribute("data-jump-place"));
+        const found = (state.upcomingPlaces || []).find((x) => x.id === pid);
+        if (found) {
+          state.placesSection = found.section || "date";
+          state.placesStatusFilter = "planned";
+        }
+        switchTab("places");
+      });
+    });
+
     const goDates = document.getElementById("btn-go-dates");
     if (goDates) goDates.addEventListener("click", () => switchTab("dates"));
     const goCheckin = document.getElementById("btn-open-weekly-checkin");
     if (goCheckin) {
       goCheckin.addEventListener("click", () => {
-        state.checkinSubTab = state.checkinBrief && state.checkinBrief.both_completed ? "charts" : "survey";
+        state.checkinSubTab = "survey";
+        switchTab("checkins");
+      });
+    }
+    const goCheckinCharts = document.getElementById("btn-open-weekly-charts");
+    if (goCheckinCharts) {
+      goCheckinCharts.addEventListener("click", () => {
+        state.checkinSubTab = "charts";
         switchTab("checkins");
       });
     }
@@ -2435,6 +2530,1106 @@
   }
 
   // =========================================================================
+  // 3a. Places Tab (Dates & Meetings, Cities & Trips, Random Picker, Surprises)
+  // =========================================================================
+  function getFilteredPlacesList() {
+    const data = state.placesData;
+    if (!data) return [];
+    const sec = state.placesSection === "trip" ? "trip" : "date";
+    const source = sec === "trip" ? data.trips || [] : data.dates || [];
+    const wantVisited = state.placesStatusFilter === "visited";
+    const query = (state.placesSearch || "").trim().toLowerCase();
+
+    return source.filter((item) => {
+      if (Boolean(item.is_visited) !== wantVisited) return false;
+      if (sec === "date" && !wantVisited && state.placesKindFilter !== "all") {
+        if (state.placesKindFilter === "planned" && !item.event_date && item.place_kind !== "planned") return false;
+        if (state.placesKindFilter === "spontaneous" && item.place_kind !== "spontaneous") return false;
+      }
+      if (query) {
+        const hay = `${item.title || ""} ${item.location || ""} ${item.description || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderPlaceCardMediaHtml(item) {
+    if (item.is_masked_surprise) {
+      return `
+        <div class="place-card-media is-mystery" data-open-place="${item.id}">
+          <span class="place-mystery-orb">${ICONS.eyeOff}</span>
+          <span class="place-mystery-caption">Секретное место откроется к началу встречи</span>
+          <div class="place-media-badges-left">
+            <span class="place-media-badge surprise">${ICONS.eyeOff}<span>Сюрприз</span></span>
+          </div>
+          ${
+            item.countdown_text && !item.is_visited
+              ? `<span class="place-media-countdown ${esc(item.countdown_kind)}">${esc(item.countdown_text)}</span>`
+              : ""
+          }
+        </div>`;
+    }
+
+    const isFriend = state.couple && state.couple.space_type === "friend";
+    const isTrip = item.section === "trip";
+    let kindBadge = "";
+    if (item.is_visited) {
+      kindBadge = `<span class="place-media-badge visited">${ICONS.check}<span>${isTrip ? "Побывали" : "Посещено"}</span></span>`;
+    } else if (item.is_surprise) {
+      const lbl = item.surprise_revealed ? "Сюрприз раскрыт" : "Сюрприз (скрыт от партнёра)";
+      kindBadge = `<span class="place-media-badge surprise">${ICONS.eyeOff}<span>${lbl}</span></span>`;
+    } else if (isTrip) {
+      kindBadge = `<span class="place-media-badge">${ICONS.compass}<span>${item.place_kind === "city" ? "Город" : "Путешествие"}</span></span>`;
+    } else if (item.place_kind === "spontaneous") {
+      kindBadge = `<span class="place-media-badge">${ICONS.sparkles}<span>Идея</span></span>`;
+    } else {
+      kindBadge = `<span class="place-media-badge">${isFriend ? ICONS.users : ICONS.heartFilled}<span>${isFriend ? "Встреча" : "Свидание"}</span></span>`;
+    }
+
+    const mediaInner = item.image_url
+      ? `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" class="place-cover-photo" loading="lazy" />`
+      : `<img src="${esc(item.placeholder_url)}" alt="${esc(item.title)}" class="place-placeholder-art" loading="lazy" />`;
+
+    return `
+      <div class="place-card-media ${isTrip ? "is-trip" : ""}" data-open-place="${item.id}">
+        ${mediaInner}
+        <div class="place-media-badges-left">${kindBadge}</div>
+        ${
+          item.countdown_text && !item.is_visited
+            ? `<span class="place-media-countdown ${esc(item.countdown_kind)}">${esc(item.countdown_text)}</span>`
+            : ""
+        }
+      </div>`;
+  }
+
+  function renderPlaceCardHtml(item) {
+    const isTrip = item.section === "trip";
+    const dateChip = item.date_label
+      ? `
+        <span class="place-meta-chip">
+          ${item.event_time ? ICONS.clock : ICONS.calendar}
+          <span>${esc(item.date_label)}${item.event_time ? ` · ${esc(item.event_time)}` : ""}</span>
+        </span>`
+      : "";
+    const locChip = item.location
+      ? `<span class="place-meta-chip">${ICONS.mapPin}<span>${esc(item.location)}</span></span>`
+      : "";
+    const hasReminders = Boolean(item.event_date && !item.is_visited && (item.remind_day_before || item.remind_2h_before));
+    const remindChip = hasReminders
+      ? `<span class="place-meta-chip bell-chip">${ICONS.bell}<span>Напоминания</span></span>`
+      : "";
+
+    const authorAvatar = item.created_by_avatar_url
+      ? `<span class="avatar-circle mini-dot-avatar"><img src="${esc(item.created_by_avatar_url)}" alt="${esc(item.created_by_name)}" /></span>`
+      : `<span class="avatar-circle mini-dot-avatar">${esc(item.created_by_initials || "?")}</span>`;
+
+    let actionBtnHtml = "";
+    if (item.can_reveal_surprise) {
+      actionBtnHtml = `
+        <button type="button" class="btn btn-soft btn-sm" data-quick-reveal="${item.id}" style="height: 32px; padding: 0 11px; font-size: 12px;">
+          ${ICONS.eye}
+          <span>Раскрыть</span>
+        </button>`;
+    } else if (!item.is_masked_surprise) {
+      actionBtnHtml = `
+        <button type="button" class="btn ${item.is_visited ? "btn-outline" : "btn-sage"} btn-sm" data-quick-visit="${item.id}" style="height: 32px; padding: 0 11px; font-size: 12px;">
+          ${ICONS.check}
+          <span>${item.is_visited ? "В планы" : isTrip ? "Побывали" : "Посещено"}</span>
+        </button>`;
+    }
+
+    return `
+      <article class="place-card ${item.is_visited ? "visited" : ""}">
+        ${renderPlaceCardMediaHtml(item)}
+        <div class="place-card-body" data-open-place="${item.id}">
+          <h3 class="place-card-title">${esc(item.title)}</h3>
+          ${
+            dateChip || locChip || remindChip
+              ? `<div class="place-meta-chips">${dateChip}${locChip}${remindChip}</div>`
+              : ""
+          }
+          ${item.description ? `<p class="place-card-desc">${esc(item.description)}</p>` : ""}
+          <div class="place-card-footer">
+            <span class="place-author">
+              ${authorAvatar}
+              <span>${esc(item.created_by_name || "")}</span>
+            </span>
+            ${actionBtnHtml}
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function renderPlacesListMarkup() {
+    const data = state.placesData;
+    if (!data) {
+      return `<div class="card empty-state"><p class="empty-state-desc">Загружаем ваши места...</p></div>`;
+    }
+    const items = getFilteredPlacesList();
+    if (items.length === 0) {
+      const isTrip = state.placesSection === "trip";
+      const isVisited = state.placesStatusFilter === "visited";
+      const hasSearch = Boolean((state.placesSearch || "").trim());
+      if (hasSearch) {
+        return `
+          <div class="card empty-state">
+            <div class="empty-state-icon">${ICONS.search}</div>
+            <h3 class="empty-state-title">Ничего не найдено</h3>
+            <p class="empty-state-desc">Попробуйте другой запрос по названию, адресу или городу.</p>
+          </div>`;
+      }
+      return `
+        <div class="card empty-state">
+          <div style="width: 112px; height: 112px; margin: 0 auto 10px;">
+            <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.png" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
+          </div>
+          <h3 class="empty-state-title">
+            ${
+              isVisited
+                ? isTrip
+                  ? "Пока нет пройденных поездок"
+                  : "Пока нет посещённых мест"
+                : isTrip
+                  ? "Добавьте первый город или поездку"
+                  : "Запланируйте встречу или идею"
+            }
+          </h3>
+          <p class="empty-state-desc">
+            ${
+              isTrip
+                ? "Сохраняйте города, маршруты, даты путешествий, фотографии и заметки."
+                : "Добавляйте дату, время, адрес, фото и включайте напоминания в Telegram-боте."
+            }
+          </p>
+          ${
+            !isVisited
+              ? `<button type="button" class="btn btn-primary btn-sm" id="btn-places-empty-add" style="margin-top: 14px;">
+                   ${ICONS.plus}
+                   <span>${isTrip ? "Добавить поездку" : "Добавить место"}</span>
+                 </button>`
+              : ""
+          }
+        </div>`;
+    }
+    return `<div class="places-list">${items.map(renderPlaceCardHtml).join("")}</div>`;
+  }
+
+  function bindPlacesListEvents(container) {
+    if (!container) return;
+    const allItems = [
+      ...((state.placesData && state.placesData.dates) || []),
+      ...((state.placesData && state.placesData.trips) || []),
+    ];
+    const byId = new Map(allItems.map((x) => [x.id, x]));
+
+    container.querySelectorAll("[data-open-place]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = Number(el.getAttribute("data-open-place"));
+        const item = byId.get(id);
+        if (item) {
+          haptic("select");
+          openPlaceDetailSheet(item);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-quick-visit]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const id = Number(btn.getAttribute("data-quick-visit"));
+        const item = byId.get(id);
+        if (!item) return;
+        haptic("impact", "light");
+        try {
+          await API.updatePlace(id, { is_visited: !item.is_visited });
+          showToast(item.is_visited ? "Возвращено в планы" : "Отмечено как посещённое", !item.is_visited);
+          await loadPlacesData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-quick-reveal]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const id = Number(btn.getAttribute("data-quick-reveal"));
+        haptic("impact", "medium");
+        try {
+          await API.revealPlace(id);
+          showToast("Сюрприз раскрыт! Партнёру отправлено уведомление", true);
+          await loadPlacesData();
+          refreshBootstrapQuietly();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    const emptyAdd = container.querySelector("#btn-places-empty-add");
+    if (emptyAdd) {
+      emptyAdd.addEventListener("click", () => openPlaceFormSheet(null, state.placesSection, false));
+    }
+  }
+
+  function renderPlacesView() {
+    const isFriend = state.couple && state.couple.space_type === "friend";
+    const sec = state.placesSection === "trip" ? "trip" : "date";
+    const statusF = state.placesStatusFilter === "visited" ? "visited" : "planned";
+    const kindF = state.placesKindFilter || "all";
+    const counts = (state.placesData && state.placesData.counts) || {
+      dates_planned: 0,
+      dates_visited: 0,
+      trips_planned: 0,
+      trips_visited: 0,
+    };
+
+    const plannedCount = sec === "trip" ? counts.trips_planned : counts.dates_planned;
+    const visitedCount = sec === "trip" ? counts.trips_visited : counts.dates_visited;
+
+    els.main.innerHTML = `
+      <section class="page-enter">
+        <div class="section-heading">
+          <div>
+            <h1 class="page-title">Места</h1>
+            <p class="page-subtitle">${isFriend ? "Встречи, планы, города и путешествия" : "Свидания, встречи, города и путешествия"}</p>
+          </div>
+          <button type="button" class="fab-add-btn" id="btn-places-add" aria-label="Добавить место">
+            ${ICONS.plus}
+          </button>
+        </div>
+
+        <div class="places-hero-grid">
+          <button type="button" class="place-hero-card accent-card" id="btn-place-random">
+            <span class="place-hero-icon">${ICONS.dice}</span>
+            <div>
+              <div class="place-hero-title">Случайное место</div>
+              <div class="place-hero-sub">Довериться случаю</div>
+            </div>
+          </button>
+          <button type="button" class="place-hero-card surprise-card" id="btn-place-surprise">
+            <span class="place-hero-icon">${ICONS.eyeOff}</span>
+            <div>
+              <div class="place-hero-title">${isFriend ? "Встреча-сюрприз" : "Свидание-сюрприз"}</div>
+              <div class="place-hero-sub">Секрет до начала</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="segmented-control">
+          <button type="button" class="seg-btn ${sec === "date" ? "active" : ""}" data-places-sec="date">
+            ${ICONS.mapPin}
+            <span>${isFriend ? "Встречи" : "Свидания"}${counts.dates_planned ? ` · ${counts.dates_planned}` : ""}</span>
+          </button>
+          <button type="button" class="seg-btn ${sec === "trip" ? "active" : ""}" data-places-sec="trip">
+            ${ICONS.compass}
+            <span>Путешествия${counts.trips_planned ? ` · ${counts.trips_planned}` : ""}</span>
+          </button>
+        </div>
+
+        <div class="places-status-row">
+          <button type="button" class="places-filter-chip ${statusF === "planned" ? "active" : ""}" data-places-status="planned">
+            <span>${sec === "trip" ? "Планируем" : "Запланировано"} · ${plannedCount}</span>
+          </button>
+          <button type="button" class="places-filter-chip ${statusF === "visited" ? "active" : ""}" data-places-status="visited">
+            <span>${sec === "trip" ? "Побывали" : "Посещено"} · ${visitedCount}</span>
+          </button>
+          ${
+            sec === "date" && statusF === "planned"
+              ? `
+                <button type="button" class="places-filter-chip ${kindF === "spontaneous" ? "active" : ""}" data-places-kind="${kindF === "spontaneous" ? "all" : "spontaneous"}">
+                  ${ICONS.sparkles}
+                  <span>Идеи</span>
+                </button>`
+              : ""
+          }
+        </div>
+
+        <div class="places-search-wrap">
+          <span class="places-search-icon">${ICONS.search}</span>
+          <input
+            type="text"
+            id="places-search-input"
+            class="places-search-input"
+            placeholder="${sec === "trip" ? "Поиск по городу или поездке..." : "Поиск по названию или адресу..."}"
+            value="${esc(state.placesSearch || "")}"
+            autocomplete="off"
+          />
+          <button type="button" id="places-search-clear" class="places-search-clear ${state.placesSearch ? "" : "hidden"}" aria-label="Очистить поиск">
+            ${ICONS.close}
+          </button>
+        </div>
+
+        <div id="places-list-wrap">
+          ${renderPlacesListMarkup()}
+        </div>
+      </section>
+    `;
+
+    document.getElementById("btn-places-add").addEventListener("click", () => {
+      haptic("select");
+      openPlaceFormSheet(null, state.placesSection, false);
+    });
+
+    document.getElementById("btn-place-random").addEventListener("click", () => {
+      haptic("impact", "medium");
+      openRandomPlaceSheet();
+    });
+
+    document.getElementById("btn-place-surprise").addEventListener("click", () => {
+      haptic("select");
+      openPlaceFormSheet(null, "date", true);
+    });
+
+    els.main.querySelectorAll("[data-places-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.placesSection = btn.getAttribute("data-places-sec") || "date";
+        state.placesStatusFilter = "planned";
+        state.placesKindFilter = "all";
+        renderPlacesView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-places-status]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.placesStatusFilter = btn.getAttribute("data-places-status") || "planned";
+        state.placesKindFilter = "all";
+        renderPlacesView();
+      });
+    });
+
+    els.main.querySelectorAll("[data-places-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.placesKindFilter = btn.getAttribute("data-places-kind") || "all";
+        renderPlacesView();
+      });
+    });
+
+    const listWrap = document.getElementById("places-list-wrap");
+    bindPlacesListEvents(listWrap);
+
+    const searchInput = document.getElementById("places-search-input");
+    const searchClear = document.getElementById("places-search-clear");
+    searchInput.addEventListener("input", () => {
+      state.placesSearch = searchInput.value;
+      searchClear.classList.toggle("hidden", !state.placesSearch);
+      listWrap.innerHTML = renderPlacesListMarkup();
+      bindPlacesListEvents(listWrap);
+    });
+    searchClear.addEventListener("click", () => {
+      state.placesSearch = "";
+      searchInput.value = "";
+      searchClear.classList.add("hidden");
+      listWrap.innerHTML = renderPlacesListMarkup();
+      bindPlacesListEvents(listWrap);
+    });
+  }
+
+  function openPlaceDetailSheet(item) {
+    const isTrip = item.section === "trip";
+    const remindParts = [];
+    if (item.remind_day_before) remindParts.push("за 1 день");
+    if (item.remind_2h_before) remindParts.push("за 2 часа");
+
+    const remindersHtml =
+      item.event_date && !item.is_visited && remindParts.length > 0
+        ? `
+          <div class="place-remind-box">
+            <div class="place-remind-title">${ICONS.bell}<span>Напоминания в Telegram</span></div>
+            <div style="font-size: 13px; color: var(--text-secondary);">
+              Бот напомнит обоим участникам: ${esc(remindParts.join(" и "))}.
+            </div>
+          </div>`
+        : "";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${esc(isTrip ? "Путешествие" : "Детали места")}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <div class="place-detail-cover">
+          ${renderPlaceCardMediaHtml(item)}
+        </div>
+
+        <h2 class="place-card-title" style="font-size: 21px; margin-bottom: 10px;">${esc(item.title)}</h2>
+
+        <div class="place-meta-chips" style="margin-bottom: 12px;">
+          ${
+            item.date_label
+              ? `<span class="place-meta-chip">${item.event_time ? ICONS.clock : ICONS.calendar}<span>${esc(item.date_label)}${item.event_time ? ` · ${esc(item.event_time)}` : ""}</span></span>`
+              : ""
+          }
+          ${item.location ? `<span class="place-meta-chip">${ICONS.mapPin}<span>${esc(item.location)}</span></span>` : ""}
+        </div>
+
+        ${item.description ? `<div class="place-detail-desc">${esc(item.description)}</div>` : ""}
+
+        ${
+          item.url
+            ? `<button type="button" class="btn btn-soft btn-block" id="btn-place-open-url" style="margin-bottom: 12px;">
+                 ${ICONS.link}
+                 <span>Открыть ссылку / карту</span>
+               </button>`
+            : ""
+        }
+
+        ${remindersHtml}
+
+        ${
+          item.can_reveal_surprise
+            ? `<button type="button" class="btn btn-primary btn-block" id="btn-place-reveal-detail" style="margin-bottom: 10px;">
+                 ${ICONS.eye}
+                 <span>Раскрыть сюрприз сейчас</span>
+               </button>`
+            : ""
+        }
+
+        ${
+          !item.is_masked_surprise
+            ? `
+              <div style="display: flex; flex-direction: column; gap: 9px;">
+                <button type="button" class="btn ${item.is_visited ? "btn-outline" : "btn-sage"} btn-block" id="btn-place-toggle-visited">
+                  ${ICONS.check}
+                  <span>${item.is_visited ? "Вернуть в запланированные" : isTrip ? "Отметить: побывали" : "Отметить: посещено"}</span>
+                </button>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-place-edit" style="height: 42px;">
+                    ${ICONS.edit}
+                    <span>Редактировать</span>
+                  </button>
+                  <button type="button" class="btn btn-danger-soft btn-sm" id="btn-place-delete" style="height: 42px;">
+                    ${ICONS.trash}
+                    <span>Удалить</span>
+                  </button>
+                </div>
+              </div>`
+            : `<p style="font-size: 12.5px; color: var(--text-secondary); text-align: center; margin: 4px 0 0;">
+                 Добавил(а): ${esc(item.created_by_name)}
+               </p>`
+        }
+      `,
+      (panel) => {
+        const urlBtn = panel.querySelector("#btn-place-open-url");
+        if (urlBtn && item.url) {
+          urlBtn.addEventListener("click", () => openExternalLink(item.url));
+        }
+
+        const revealBtn = panel.querySelector("#btn-place-reveal-detail");
+        if (revealBtn) {
+          revealBtn.addEventListener("click", async () => {
+            revealBtn.disabled = true;
+            try {
+              const res = await API.revealPlace(item.id);
+              haptic("notify", "success");
+              showToast("Сюрприз раскрыт! Отправлено уведомление", true);
+              await loadPlacesData();
+              refreshBootstrapQuietly();
+              openPlaceDetailSheet(res.item);
+            } catch (err) {
+              showToast(err.message);
+              revealBtn.disabled = false;
+            }
+          });
+        }
+
+        const toggleBtn = panel.querySelector("#btn-place-toggle-visited");
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", async () => {
+            toggleBtn.disabled = true;
+            try {
+              await API.updatePlace(item.id, { is_visited: !item.is_visited });
+              haptic("notify", "success");
+              closeSheet();
+              showToast(item.is_visited ? "Возвращено в планы" : "Отмечено как посещённое", !item.is_visited);
+              await loadPlacesData();
+              refreshBootstrapQuietly();
+            } catch (err) {
+              showToast(err.message);
+              toggleBtn.disabled = false;
+            }
+          });
+        }
+
+        const editBtn = panel.querySelector("#btn-place-edit");
+        if (editBtn) {
+          editBtn.addEventListener("click", () => {
+            haptic("select");
+            openPlaceFormSheet(item, item.section, item.is_surprise);
+          });
+        }
+
+        const delBtn = panel.querySelector("#btn-place-delete");
+        if (delBtn) {
+          let confirmDel = false;
+          delBtn.addEventListener("click", async () => {
+            if (!confirmDel) {
+              confirmDel = true;
+              delBtn.textContent = "Точно удалить?";
+              return;
+            }
+            delBtn.disabled = true;
+            try {
+              await API.deletePlace(item.id);
+              haptic("notify", "success");
+              closeSheet();
+              showToast("Место удалено");
+              await loadPlacesData();
+              refreshBootstrapQuietly();
+            } catch (err) {
+              showToast(err.message);
+              delBtn.disabled = false;
+            }
+          });
+        }
+      }
+    );
+  }
+
+  function openPlaceFormSheet(existing, forcedSection, forceSurprise) {
+    const isEdit = Boolean(existing);
+    const isFriend = state.couple && state.couple.space_type === "friend";
+    let activeSec = existing ? existing.section : forcedSection === "trip" ? "trip" : "date";
+    let activeKind = existing
+      ? existing.place_kind
+      : activeSec === "trip"
+        ? "trip"
+        : "planned";
+    let isSurprise = existing ? Boolean(existing.is_surprise) : Boolean(forceSurprise && activeSec === "date");
+    let remindDay = existing ? Boolean(existing.remind_day_before) : true;
+    let remind2h = existing ? Boolean(existing.remind_2h_before) : true;
+    let uploadedImageUrl = existing && existing.image_url ? existing.image_url : "";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${isEdit ? "Редактировать место" : isSurprise ? (isFriend ? "Встреча-сюрприз" : "Свидание-сюрприз") : "Новое место"}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <form id="place-form">
+          <div class="segmented-control" style="margin-bottom: 14px;">
+            <button type="button" class="seg-btn ${activeSec === "date" ? "active" : ""}" data-place-form-sec="date">
+              ${ICONS.mapPin}
+              <span>${isFriend ? "Встреча" : "Свидание"}</span>
+            </button>
+            <button type="button" class="seg-btn ${activeSec === "trip" ? "active" : ""}" data-place-form-sec="trip">
+              ${ICONS.compass}
+              <span>Путешествие</span>
+            </button>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Формат</label>
+            <div class="place-kind-seg" id="place-kind-seg"></div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" id="place-title-label">${activeSec === "trip" ? "Город или название поездки *" : "Название места или встречи *"}</label>
+            <input
+              name="title"
+              id="place-title-input"
+              class="field-input"
+              type="text"
+              required
+              maxlength="180"
+              placeholder="${activeSec === "trip" ? "Например, Санкт-Петербург или Поездка на море" : "Например, Кофейня у парка или Вечер кино"}"
+              value="${esc(existing ? existing.title : "")}"
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label" id="place-loc-label">${activeSec === "trip" ? "Страна, регион или маршрут" : "Место или адрес"}</label>
+            <input
+              name="location"
+              id="place-loc-input"
+              class="field-input"
+              type="text"
+              maxlength="220"
+              placeholder="${activeSec === "trip" ? "Например, Россия · Центр" : "Например, ул. Советская, 15"}"
+              value="${esc(existing && existing.location ? existing.location : "")}"
+            />
+          </div>
+
+          <div class="field ${activeSec === "date" ? "" : "hidden"}" id="place-date-fields-date">
+            <div class="field-row-2">
+              <div>
+                <label class="field-label">День встречи</label>
+                <input
+                  name="event_date_date"
+                  id="place-ev-date-1"
+                  class="field-input"
+                  type="date"
+                  value="${esc(existing && existing.event_date ? existing.event_date : "")}"
+                />
+              </div>
+              <div>
+                <label class="field-label">Время</label>
+                <input
+                  name="event_time"
+                  id="place-ev-time"
+                  class="field-input"
+                  type="time"
+                  value="${esc(existing && existing.event_time ? existing.event_time : "")}"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="field ${activeSec === "trip" ? "" : "hidden"}" id="place-date-fields-trip">
+            <div class="field-row-2">
+              <div>
+                <label class="field-label">Дата начала</label>
+                <input
+                  name="event_date_trip"
+                  id="place-ev-date-2"
+                  class="field-input"
+                  type="date"
+                  value="${esc(existing && existing.event_date ? existing.event_date : "")}"
+                />
+              </div>
+              <div>
+                <label class="field-label">Дата окончания</label>
+                <input
+                  name="end_date"
+                  id="place-end-date"
+                  class="field-input"
+                  type="date"
+                  value="${esc(existing && existing.end_date ? existing.end_date : "")}"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div id="place-surprise-wrap" class="${activeSec === "date" ? "" : "hidden"}">
+            <div class="toggle-row" id="place-surprise-toggle" style="margin-bottom: 12px;">
+              <div>
+                <div class="toggle-row-text">${isFriend ? "Сделать встречей-сюрпризом" : "Сделать свиданием-сюрпризом"}</div>
+                <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
+                  Место, фото и описание скрыты от партнёра до начала
+                </div>
+              </div>
+              <span class="toggle-switch ${isSurprise ? "on" : ""}" id="place-surprise-switch"></span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Описание и заметки</label>
+            <textarea
+              name="description"
+              class="field-textarea"
+              maxlength="1500"
+              placeholder="План встречи, дресс-код, что посмотреть или впечатления..."
+            >${esc(existing && existing.description ? existing.description : "")}</textarea>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Ссылка (карта, сайт, бронь)</label>
+            <input
+              name="url"
+              class="field-input"
+              type="url"
+              maxlength="512"
+              placeholder="https://..."
+              value="${esc(existing && existing.url ? existing.url : "")}"
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label">Фотография</label>
+            <label class="photo-upload-box">
+              <div class="photo-upload-preview" id="place-photo-preview">
+                ${uploadedImageUrl ? `<img src="${esc(uploadedImageUrl)}" alt="Превью" />` : ICONS.camera}
+              </div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-weight: 700; font-size: 13.5px;" id="place-upload-label">
+                  ${uploadedImageUrl ? "Заменить фото" : "Загрузить и кадрировать фото"}
+                </div>
+                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 15 МБ · обрезка и поворот</div>
+              </div>
+              <input type="file" id="place-file-input" accept="image/*" class="hidden" />
+            </label>
+            <div class="wish-photo-actions">
+              <button
+                type="button"
+                id="place-recrop-btn"
+                class="btn btn-soft btn-sm ${uploadedImageUrl && uploadedImageUrl.startsWith("/uploads/") ? "" : "hidden"}"
+              >
+                ${ICONS.crop}
+                <span>Изменить кадрирование</span>
+              </button>
+              <button
+                type="button"
+                id="place-remove-photo-btn"
+                class="btn btn-danger-soft btn-sm ${uploadedImageUrl ? "" : "hidden"}"
+              >
+                ${ICONS.trash}
+                <span>Убрать</span>
+              </button>
+            </div>
+            <input
+              name="image_url_input"
+              id="place-image-url-input"
+              class="field-input"
+              type="url"
+              maxlength="512"
+              style="margin-top: 8px; font-size: 13.5px; padding: 10px 13px;"
+              placeholder="Или вставьте прямую ссылку на фото..."
+              value="${esc(uploadedImageUrl && uploadedImageUrl.startsWith("http") ? uploadedImageUrl : "")}"
+            />
+          </div>
+
+          <div class="place-remind-box">
+            <div class="place-remind-title">${ICONS.bell}<span>Уведомления в Telegram-боте</span></div>
+            <div class="toggle-row" id="place-rem-day-toggle" style="margin-bottom: 8px; padding: 8px 10px;">
+              <span class="toggle-row-text" style="font-size: 13px;">Напомнить обоим за 1 день</span>
+              <span class="toggle-switch ${remindDay ? "on" : ""}" id="place-rem-day-sw"></span>
+            </div>
+            <div class="toggle-row" id="place-rem-2h-toggle" style="margin-bottom: 0; padding: 8px 10px;">
+              <span class="toggle-row-text" style="font-size: 13px;">Напомнить обоим за 2 часа</span>
+              <span class="toggle-switch ${remind2h ? "on" : ""}" id="place-rem-2h-sw"></span>
+            </div>
+            <p class="place-remind-hint">
+              Напоминания срабатывают автоматически, если указана дата. Партнёр также сразу получит уведомление при добавлении.
+            </p>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="place-submit-btn">
+            ${esc(isEdit ? "Сохранить изменения" : "Сохранить место")}
+          </button>
+        </form>
+      `,
+      (panel) => {
+        const kindSeg = panel.querySelector("#place-kind-seg");
+        const dateBox = panel.querySelector("#place-date-fields-date");
+        const tripBox = panel.querySelector("#place-date-fields-trip");
+        const surpriseWrap = panel.querySelector("#place-surprise-wrap");
+        const titleLabel = panel.querySelector("#place-title-label");
+        const titleInput = panel.querySelector("#place-title-input");
+        const locLabel = panel.querySelector("#place-loc-label");
+        const locInput = panel.querySelector("#place-loc-input");
+
+        function renderKindButtons() {
+          const opts =
+            activeSec === "trip"
+              ? [
+                  { id: "trip", label: "Путешествие", icon: ICONS.compass },
+                  { id: "city", label: "Город", icon: ICONS.mapPin },
+                ]
+              : [
+                  { id: "planned", label: "Запланировано", icon: ICONS.calendar },
+                  { id: "spontaneous", label: "Спонтанное / идея", icon: ICONS.sparkles },
+                ];
+          if (!opts.some((o) => o.id === activeKind)) {
+            activeKind = opts[0].id;
+          }
+          kindSeg.innerHTML = opts
+            .map(
+              (o) => `
+              <button type="button" class="place-kind-btn ${activeKind === o.id ? "active" : ""}" data-pick-pkind="${o.id}">
+                ${o.icon}
+                <span>${o.label}</span>
+              </button>`
+            )
+            .join("");
+          kindSeg.querySelectorAll("[data-pick-pkind]").forEach((b) => {
+            b.addEventListener("click", () => {
+              haptic("select");
+              activeKind = b.getAttribute("data-pick-pkind");
+              renderKindButtons();
+            });
+          });
+        }
+
+        function syncSectionUI() {
+          const isTrip = activeSec === "trip";
+          panel.querySelectorAll("[data-place-form-sec]").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-place-form-sec") === activeSec);
+          });
+          dateBox.classList.toggle("hidden", isTrip);
+          tripBox.classList.toggle("hidden", !isTrip);
+          surpriseWrap.classList.toggle("hidden", isTrip);
+          titleLabel.textContent = isTrip ? "Город или название поездки *" : "Название места или встречи *";
+          titleInput.placeholder = isTrip
+            ? "Например, Санкт-Петербург или Поездка на море"
+            : "Например, Кофейня у парка или Вечер кино";
+          locLabel.textContent = isTrip ? "Страна, регион или маршрут" : "Место или адрес";
+          locInput.placeholder = isTrip ? "Например, Россия · Центр" : "Например, ул. Советская, 15";
+          if (isTrip) {
+            isSurprise = false;
+            panel.querySelector("#place-surprise-switch").classList.remove("on");
+          }
+          renderKindButtons();
+        }
+
+        syncSectionUI();
+
+        panel.querySelectorAll("[data-place-form-sec]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextSec = btn.getAttribute("data-place-form-sec");
+            if (!nextSec || nextSec === activeSec) return;
+            haptic("select");
+            // Keep typed date value when toggling between date & trip sections
+            const d1 = panel.querySelector("#place-ev-date-1");
+            const d2 = panel.querySelector("#place-ev-date-2");
+            if (nextSec === "trip" && d1.value && !d2.value) d2.value = d1.value;
+            if (nextSec === "date" && d2.value && !d1.value) d1.value = d2.value;
+            activeSec = nextSec;
+            syncSectionUI();
+          });
+        });
+
+        const surpriseSw = panel.querySelector("#place-surprise-switch");
+        panel.querySelector("#place-surprise-toggle").addEventListener("click", () => {
+          haptic("select");
+          isSurprise = !isSurprise;
+          surpriseSw.classList.toggle("on", isSurprise);
+        });
+
+        const remDaySw = panel.querySelector("#place-rem-day-sw");
+        panel.querySelector("#place-rem-day-toggle").addEventListener("click", () => {
+          haptic("select");
+          remindDay = !remindDay;
+          remDaySw.classList.toggle("on", remindDay);
+        });
+
+        const rem2hSw = panel.querySelector("#place-rem-2h-sw");
+        panel.querySelector("#place-rem-2h-toggle").addEventListener("click", () => {
+          haptic("select");
+          remind2h = !remind2h;
+          rem2hSw.classList.toggle("on", remind2h);
+        });
+
+        const fileInput = panel.querySelector("#place-file-input");
+        const preview = panel.querySelector("#place-photo-preview");
+        const uploadLabel = panel.querySelector("#place-upload-label");
+        const urlInput = panel.querySelector("#place-image-url-input");
+        const recropBtn = panel.querySelector("#place-recrop-btn");
+        const removePhotoBtn = panel.querySelector("#place-remove-photo-btn");
+
+        function syncPhotoControls() {
+          recropBtn.classList.toggle("hidden", !(uploadedImageUrl && uploadedImageUrl.startsWith("/uploads/")));
+          removePhotoBtn.classList.toggle("hidden", !uploadedImageUrl);
+        }
+
+        urlInput.addEventListener("input", () => {
+          const val = urlInput.value.trim();
+          if (val.startsWith("http://") || val.startsWith("https://")) {
+            uploadedImageUrl = val;
+            preview.innerHTML = `<img src="${esc(val)}" alt="Превью" onerror="this.remove();" />`;
+          } else if (!val && uploadedImageUrl.startsWith("http")) {
+            uploadedImageUrl = "";
+            preview.innerHTML = ICONS.camera;
+          }
+          syncPhotoControls();
+        });
+
+        fileInput.addEventListener("change", () => {
+          const file = fileInput.files && fileInput.files[0];
+          fileInput.value = "";
+          if (!file) return;
+          if (file.size > 15 * 1024 * 1024) {
+            showToast("Фото слишком большое (максимум 15 МБ)");
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            openImageCropper(String(reader.result), "landscape", async (croppedDataUrl) => {
+              uploadLabel.textContent = "Загружаем фото...";
+              try {
+                const res = await API.uploadPlaceImage(croppedDataUrl);
+                uploadedImageUrl = res.image_url;
+                urlInput.value = "";
+                preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
+                uploadLabel.textContent = "Фото обрезано и загружено";
+                syncPhotoControls();
+              } catch (err) {
+                uploadLabel.textContent = "Не удалось загрузить";
+                throw err;
+              }
+            });
+          };
+          reader.readAsDataURL(file);
+        });
+
+        recropBtn.addEventListener("click", () => {
+          if (!uploadedImageUrl || !uploadedImageUrl.startsWith("/uploads/")) return;
+          openImageCropper(uploadedImageUrl, "landscape", async (croppedDataUrl) => {
+            const res = await API.uploadPlaceImage(croppedDataUrl);
+            uploadedImageUrl = res.image_url;
+            preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
+            uploadLabel.textContent = "Фото обновлено";
+          });
+        });
+
+        removePhotoBtn.addEventListener("click", () => {
+          uploadedImageUrl = "";
+          urlInput.value = "";
+          preview.innerHTML = ICONS.camera;
+          uploadLabel.textContent = "Загрузить и кадрировать фото";
+          syncPhotoControls();
+        });
+
+        panel.querySelector("#place-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const submitBtn = panel.querySelector("#place-submit-btn");
+          submitBtn.disabled = true;
+          const fd = new FormData(ev.target);
+          const title = String(fd.get("title") || "").trim();
+          const location = String(fd.get("location") || "").trim();
+          const description = String(fd.get("description") || "").trim();
+          const url = String(fd.get("url") || "").trim();
+          const rawEvDate =
+            activeSec === "trip"
+              ? String(fd.get("event_date_trip") || "").trim()
+              : String(fd.get("event_date_date") || "").trim();
+          const rawEvTime = activeSec === "date" ? String(fd.get("event_time") || "").trim() : "";
+          const rawEndDate = activeSec === "trip" ? String(fd.get("end_date") || "").trim() : "";
+
+          try {
+            if (isEdit) {
+              await API.updatePlace(existing.id, {
+                section: activeSec,
+                place_kind: activeKind,
+                title,
+                location,
+                event_date: rawEvDate || null,
+                clear_event_date: !rawEvDate,
+                event_time: rawEvTime || null,
+                clear_event_time: !rawEvTime,
+                end_date: rawEndDate || null,
+                clear_end_date: !rawEndDate,
+                description,
+                url,
+                image_url: uploadedImageUrl,
+                is_surprise: isSurprise,
+                remind_day_before: remindDay,
+                remind_2h_before: remind2h,
+              });
+              showToast("Место обновлено");
+            } else {
+              await API.createPlace({
+                section: activeSec,
+                place_kind: activeKind,
+                title,
+                location: location || null,
+                event_date: rawEvDate || null,
+                event_time: rawEvTime || null,
+                end_date: rawEndDate || null,
+                description: description || null,
+                url: url || null,
+                image_url: uploadedImageUrl || null,
+                is_surprise: isSurprise,
+                remind_day_before: remindDay,
+                remind_2h_before: remind2h,
+              });
+              showToast(isSurprise ? "Сюрприз создан! Партнёр получил секретное уведомление" : "Место добавлено!", true);
+            }
+            state.placesSection = activeSec;
+            state.placesStatusFilter = "planned";
+            haptic("notify", "success");
+            closeSheet();
+            await loadPlacesData();
+            refreshBootstrapQuietly();
+          } catch (err) {
+            haptic("notify", "error");
+            showToast(err.message);
+            submitBtn.disabled = false;
+          }
+        });
+      }
+    );
+  }
+
+  function openRandomPlaceSheet() {
+    let lastPickedId = null;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Случайное место</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <div id="random-place-root" class="place-random-stage">
+          <p class="empty-state-desc" style="padding: 24px 0;">Выбираем идею для вас...</p>
+        </div>
+      `,
+      (panel) => {
+        const root = panel.querySelector("#random-place-root");
+
+        async function rollRandom() {
+          root.innerHTML = `<p class="empty-state-desc" style="padding: 24px 0;">Крутим колесо идей...</p>`;
+          try {
+            const res = await API.randomPlace({
+              section: state.placesSection,
+              exclude_id: lastPickedId,
+            });
+            if (!res.item) {
+              const isTrip = state.placesSection === "trip";
+              root.innerHTML = `
+                <div style="width: 112px; height: 112px; margin: 4px auto 12px;">
+                  <img src="/static/assets/places/${isTrip ? "trip" : "date"}_placeholder.png" alt="Места" style="width: 100%; height: 100%; object-fit: contain;" />
+                </div>
+                <h4 class="empty-state-title">Пока нет запланированных мест</h4>
+                <p class="empty-state-desc" style="margin-bottom: 16px;">
+                  Добавьте пару любимых мест, кафе или городов, чтобы выбирать их случайно.
+                </p>
+                <button type="button" class="btn btn-primary btn-block" id="btn-rand-add">
+                  ${ICONS.plus}
+                  <span>Добавить место</span>
+                </button>`;
+              root.querySelector("#btn-rand-add").addEventListener("click", () => {
+                openPlaceFormSheet(null, state.placesSection, false);
+              });
+              return;
+            }
+
+            const item = res.item;
+            lastPickedId = item.id;
+            root.innerHTML = `
+              ${renderPlaceCardHtml(item)}
+              <div style="display: grid; grid-template-columns: ${res.total_candidates > 1 ? "1fr 1fr" : "1fr"}; gap: 8px;">
+                <button type="button" class="btn btn-primary" id="btn-rand-open">
+                  <span>Открыть</span>
+                </button>
+                ${
+                  res.total_candidates > 1
+                    ? `<button type="button" class="btn btn-soft" id="btn-rand-again">
+                         ${ICONS.dice}
+                         <span>Ещё раз</span>
+                       </button>`
+                    : ""
+                }
+              </div>`;
+
+            root.querySelector("#btn-rand-open").addEventListener("click", () => {
+              haptic("select");
+              openPlaceDetailSheet(item);
+            });
+            const againBtn = root.querySelector("#btn-rand-again");
+            if (againBtn) {
+              againBtn.addEventListener("click", () => {
+                haptic("impact", "medium");
+                rollRandom();
+              });
+            }
+          } catch (err) {
+            root.innerHTML = `<p class="empty-state-desc">${esc(err.message)}</p>`;
+          }
+        }
+
+        rollRandom();
+      }
+    );
+  }
+
+  // =========================================================================
   // 3b. Weekly Check-In Tab (10 Questions 1-10 Circles + Dual-Line Charts)
   // =========================================================================
   function renderCheckinsView() {
@@ -2452,9 +3647,14 @@
 
     els.main.innerHTML = `
       <section class="page-enter">
+        <button type="button" class="subpage-back-btn" id="btn-checkin-back">
+          ${ICONS.chevronLeft}
+          <span>На главную</span>
+        </button>
+
         <div class="section-heading">
           <div>
-            <h1 class="page-title">Чек-ин пары</h1>
+            <h1 class="page-title">Чек-ин недели</h1>
             <p class="page-subtitle">Еженедельные 10 вопросов и графики гармонии</p>
           </div>
         </div>
@@ -2473,6 +3673,9 @@
         ${bodyHtml}
       </section>
     `;
+
+    const backBtn = document.getElementById("btn-checkin-back");
+    if (backBtn) backBtn.addEventListener("click", () => switchTab("us"));
 
     els.main.querySelectorAll("[data-checkin-sub]").forEach((btn) => {
       btn.addEventListener("click", () => {
