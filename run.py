@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -45,11 +46,15 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
         return None, None
 
     logger.info("Starting Cloudflare Quick Tunnel for http://127.0.0.1:%s ...", port)
-    # Use an isolated empty config file so ~/.cloudflared/config.yml from other projects is never loaded
+    # Use an isolated minimal config file + clean env so ~/.cloudflared/* from other projects is never loaded
     isolated_cfg = PROJECT_ROOT / "tools" / "quick_tunnel.yml"
     isolated_cfg.parent.mkdir(parents=True, exist_ok=True)
-    if not isolated_cfg.exists():
-        isolated_cfg.write_text("# Isolated config for Hedgieship Cloudflare Quick Tunnel\n", encoding="utf-8")
+    isolated_cfg.write_text("no-autoupdate: true\n", encoding="utf-8")
+
+    cf_env = os.environ.copy()
+    cf_env.pop("TUNNEL_ORIGIN_CERT", None)
+    cf_env.pop("TUNNEL_CRED_FILE", None)
+    cf_env.pop("TUNNEL_TOKEN", None)
 
     proc = subprocess.Popen(
         [
@@ -61,12 +66,20 @@ async def start_cloudflare_tunnel(port: int) -> tuple[subprocess.Popen | None, s
             f"http://127.0.0.1:{port}",
             "--protocol",
             "http2",
+            "--edge-ip-version",
+            "4",
+            "--ha-connections",
+            "1",
+            "--no-prechecks",
+            "--metrics",
+            "127.0.0.1:0",
             "--no-autoupdate",
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
+        env=cf_env,
     )
 
     loop = asyncio.get_running_loop()
