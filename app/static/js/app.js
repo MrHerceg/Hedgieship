@@ -221,9 +221,13 @@
     els.sheetPanel.innerHTML =
       `<div class="sheet-drag-zone" data-sheet-drag role="button" tabindex="0" aria-label="Потяните вниз, чтобы скрыть панель">` +
       `<div class="sheet-handle"></div>` +
-      `</div>${htmlContent}`;
-    els.sheetPanel.scrollTop = 0;
-    els.sheetPanel.scrollLeft = 0;
+      `</div>` +
+      `<div class="sheet-scroll-body">${htmlContent}</div>`;
+    const scrollBody = els.sheetPanel.querySelector(".sheet-scroll-body");
+    if (scrollBody) {
+      scrollBody.scrollTop = 0;
+      scrollBody.scrollLeft = 0;
+    }
     els.sheetBackdrop.classList.remove("hidden");
     document.body.classList.add("sheet-open");
 
@@ -267,6 +271,7 @@
 
   function attachSheetDrag(panel, backdrop) {
     const dragZone = panel.querySelector("[data-sheet-drag]");
+    const scrollBody = panel.querySelector(".sheet-scroll-body") || panel;
     const header = panel.querySelector(".sheet-header");
 
     let active = false;
@@ -285,7 +290,7 @@
     function beginDrag(clientX, clientY, target) {
       const onHandle = Boolean(dragZone && dragZone.contains(target));
       const onHeader = Boolean(header && header.contains(target) && !isInteractiveTarget(target));
-      const atTopOfPanel = panel.scrollTop <= 1 && !isInteractiveTarget(target);
+      const atTopOfPanel = scrollBody.scrollTop <= 1 && !isInteractiveTarget(target);
       if (!onHandle && !onHeader && !atTopOfPanel) return false;
 
       active = true;
@@ -306,7 +311,7 @@
 
       // Cancel if user tries to scroll up inside panel content
       if (!dragging) {
-        if (!startedOnHandle && (panel.scrollTop > 1 || dy <= 6 || Math.abs(dx) > dy)) {
+        if (!startedOnHandle && (scrollBody.scrollTop > 1 || dy <= 6 || Math.abs(dx) > dy)) {
           active = false;
           return;
         }
