@@ -156,15 +156,11 @@ async def join_couple_by_code(
     await db.refresh(couple, attribute_names=["members"])
 
     if partner is not None:
-        role = space_actor_role(couple.space_type)
-        kind_phrase = "вашему пространству друзей" if couple.space_type == "friend" else "вашей паре"
-        body = (
-            f"{role} {user.display_name} присоединился к {kind_phrase} в Hedgieship. "
-            "Заходите вместе заботиться о вашем питомце."
-        )
+        body = f"🎉 {user.display_name} присоединился(ась) к пространству! Заходите заботиться о питомце 🦔"
         await send_telegram_message(
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body),
+            couple_id=couple.id,
         )
 
     return couple, partner

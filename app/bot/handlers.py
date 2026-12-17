@@ -41,14 +41,22 @@ class PairStates(StatesGroup):
     waiting_for_code = State()
 
 
-def build_main_keyboard(has_couple: bool, is_complete: bool) -> InlineKeyboardMarkup:
+def build_main_keyboard(
+    has_couple: bool,
+    is_complete: bool,
+    couple_id: int | None = None,
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if settings.webapp_url.startswith("https://"):
+        url = settings.webapp_url
+        if couple_id is not None and couple_id > 0:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}space={couple_id}"
         rows.append(
             [
                 InlineKeyboardButton(
                     text="Открыть Hedgieship",
-                    web_app=WebAppInfo(url=settings.webapp_url),
+                    web_app=WebAppInfo(url=url),
                 )
             ]
         )
@@ -149,7 +157,7 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
                         f"вместе с {partner_label}.\n\n"
                         "Откройте мини-приложение Hedgieship — переключаться между всеми вашими пространствами "
                         "можно прямо в верхней шапке приложения.",
-                        reply_markup=build_main_keyboard(has_couple=True, is_complete=True),
+                        reply_markup=build_main_keyboard(has_couple=True, is_complete=True, couple_id=couple.id),
                     )
                     return
                 except ValueError as exc:
@@ -190,7 +198,7 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
 
             await message.answer(
                 "\n".join(lines),
-                reply_markup=build_main_keyboard(has_couple=True, is_complete=is_complete),
+                reply_markup=build_main_keyboard(has_couple=True, is_complete=is_complete, couple_id=couple.id),
             )
             return
 
@@ -244,7 +252,7 @@ async def cmd_code(message: Message) -> None:
             await message.answer(
                 f"Код приглашения в пространство «{couple.name}» ({type_lbl}): {couple.invite_code}\n\n"
                 f"Или просто перешлите эту ссылку:\n{invite_link}",
-                reply_markup=build_main_keyboard(has_couple=True, is_complete=False),
+                reply_markup=build_main_keyboard(has_couple=True, is_complete=False, couple_id=couple.id),
             )
 
 
@@ -259,6 +267,20 @@ async def cmd_help(message: Message) -> None:
         "4. Ведите общий вишлист (бронь подарка скрыта от получателя), важные даты, "
         "список покупок и список дел."
     )
+
+
+@bot_router.callback_query(F.data == "notif:close")
+async def cb_close_notification(callback: CallbackQuery) -> None:
+    """Dismiss a bot notification message when the user taps the Close button."""
+    await callback.answer()
+    if callback.message:
+        try:
+            await callback.message.delete()
+        except Exception:
+            try:
+                await callback.message.edit_reply_markup(reply_markup=None)
+            except Exception:
+                pass
 
 
 @bot_router.callback_query(F.data.startswith("pair:create"))

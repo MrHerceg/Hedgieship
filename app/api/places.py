@@ -436,33 +436,31 @@ async def create_place(
 
         if item.is_surprise:
             noun = "встречу-сюрприз" if is_friend else "свидание-сюрприз"
-            when = f" на {date_str}{time_str}" if date_str else ""
-            body_msg = (
-                f"{role} {current_user.display_name} подготовил(а) для вас {noun}{when}.\n"
-                "Место и подробности держатся в секрете до начала."
-            )
+            when = f" ({date_str}{time_str})" if date_str else ""
+            body_msg = f"🎁 {current_user.display_name} подготовил(а) {noun}{when}. Подробности в секрете до начала!"
         elif item.section == "trip":
             section_lbl = "город" if item.place_kind == "city" else "путешествие"
-            when = f"\nДаты: {date_str}" + (f" — {format_place_date_ru(item.end_date)}" if item.end_date else "") if date_str else ""
-            loc = f"\nЛокация: {item.location}" if item.location else ""
+            when = f"\n📅 {date_str}" + (f" — {format_place_date_ru(item.end_date)}" if item.end_date else "") if date_str else ""
+            loc = f"\n📍 {item.location}" if item.location else ""
             ser_preview = serialize_place(item, couple, current_user, users_by_id)
             budget_bits = [b for b in (ser_preview["budget_tier_label"], ser_preview["budget_display"]) if b]
-            bud = f"\nБюджет: {' · '.join(budget_bits)}" if budget_bits else ""
-            body_msg = (
-                f"{role} {current_user.display_name} добавил(а) {section_lbl} в раздел «Места»: «{item.title}».{loc}{when}{bud}"
-            )
+            bud = f"\n💰 {' · '.join(budget_bits)}" if budget_bits else ""
+            body_msg = f"✈️ {current_user.display_name} добавил(а) {section_lbl}: «{item.title}»{loc}{when}{bud}"
         else:
-            when = f"\nКогда: {date_str}{time_str}" if date_str else ""
-            loc = f"\nМесто: {item.location}" if item.location else ""
-            noun = "новую встречу" if is_friend else "новое свидание"
+            when = f"\n📅 {date_str}{time_str}" if date_str else ""
+            loc = f"\n📍 {item.location}" if item.location else ""
+            icon = "📍" if is_friend else "💐"
+            noun = "встречу" if is_friend else "свидание"
             if item.place_kind == "spontaneous" and not date_str:
                 noun = "идею места"
-            body_msg = f"{role} {current_user.display_name} добавил(а) {noun}: «{item.title}».{loc}{when}"
+                icon = "💡"
+            body_msg = f"{icon} {current_user.display_name} добавил(а) {noun}: «{item.title}»{loc}{when}"
 
         background_tasks.add_task(
             send_telegram_message,
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body_msg),
+            couple_id=couple.id,
         )
 
     return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}
@@ -575,13 +573,13 @@ async def update_place(
     partner = next((m for m in members if m.id != current_user.id), None)
 
     if partner is not None and item.is_surprise and item.surprise_revealed and not was_revealed:
-        role = space_actor_role(couple.space_type)
-        loc_part = f"\nМесто: {item.location}" if item.location else ""
-        body_msg = f"{role} {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
+        loc_part = f"\n📍 {item.location}" if item.location else ""
+        body_msg = f"🎉 {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
         background_tasks.add_task(
             send_telegram_message,
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body_msg),
+            couple_id=couple.id,
         )
 
     return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}
@@ -614,13 +612,13 @@ async def reveal_surprise_place(
     partner = next((m for m in members if m.id != current_user.id), None)
 
     if partner is not None and not was_revealed:
-        role = space_actor_role(couple.space_type)
-        loc_part = f"\nМесто: {item.location}" if item.location else ""
-        body_msg = f"{role} {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
+        loc_part = f"\n📍 {item.location}" if item.location else ""
+        body_msg = f"🎉 {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
         background_tasks.add_task(
             send_telegram_message,
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body_msg),
+            couple_id=couple.id,
         )
 
     return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}

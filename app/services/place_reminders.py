@@ -88,31 +88,28 @@ def _build_reminder_text(
 
     if hidden:
         if kind == "day_before":
-            phrase = "запланирована встреча-сюрприз" if is_friend else "запланировано свидание-сюрприз"
-            body = (
-                f"Напоминание: завтра {phrase} "
-                f"({date_lbl}{time_part}). Подробности и место откроются к началу."
-            )
+            phrase = "встреча-сюрприз" if is_friend else "свидание-сюрприз"
+            body = f"⏰ Завтра {phrase} ({date_lbl}{time_part}) 🎁 Подробности откроются к началу."
         else:
-            phrase = "ваша встреча-сюрприз" if is_friend else "ваше свидание-сюрприз"
-            body = (
-                f"Напоминание: скоро начинается {phrase} "
-                f"({date_lbl}{time_part}). Подробности откроются к началу."
-            )
+            phrase = "встреча-сюрприз" if is_friend else "свидание-сюрприз"
+            body = f"⏰ Скоро начинается {phrase} ({date_lbl}{time_part}) 🎁"
         return format_space_notification(couple.name, space_type, body)
 
     if item.section == "trip":
         noun = "поездка"
+        icon = "✈️"
     elif is_friend:
         noun = "встреча"
+        icon = "📍"
     else:
         noun = "свидание"
+        icon = "💐"
 
-    loc_part = f"\nМесто: {item.location}" if item.location else ""
+    loc_part = f"\n📍 {item.location}" if item.location else ""
     if kind == "day_before":
-        body = f"Напоминание: завтра {noun} «{item.title}» ({date_lbl}{time_part}).{loc_part}"
+        body = f"⏰ Завтра {noun} «{item.title}» ({date_lbl}{time_part}) {icon}{loc_part}"
     else:
-        body = f"Напоминание: уже совсем скоро {noun} «{item.title}» ({date_lbl}{time_part}).{loc_part}"
+        body = f"⏰ Уже скоро {noun} «{item.title}» ({date_lbl}{time_part}) {icon}{loc_part}"
     return format_space_notification(couple.name, space_type, body)
 
 
@@ -185,7 +182,7 @@ async def process_due_place_reminders(now_override: datetime | None = None) -> d
 
             for member in members:
                 text = _build_reminder_text(item, couple, member.id, due_kind, now_local)
-                await send_telegram_message(member.telegram_id, text)
+                await send_telegram_message(member.telegram_id, text, couple_id=couple.id)
 
             if due_kind == "day_before":
                 sent_day += 1

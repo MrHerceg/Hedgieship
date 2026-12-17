@@ -108,17 +108,14 @@ async def create_date(
 
     partner = next((m for m in couple.members if m.id != current_user.id), None)
     if partner is not None:
-        role = space_actor_role(couple.space_type)
         date_str = f"{format_date_ru(item.event_date)} {item.event_date.year}"
-        recur_str = "каждый год" if item.is_recurring else "разовое событие"
-        body_msg = (
-            f"{role} {current_user.display_name} добавил(а) важную дату: "
-            f"«{item.title}» ({date_str}, {recur_str})."
-        )
+        recur_str = "ежегодно" if item.is_recurring else "разово"
+        body_msg = f"📅 {current_user.display_name} добавил(а) дату: «{item.title}» ({date_str}, {recur_str})"
         background_tasks.add_task(
             send_telegram_message,
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body_msg),
+            couple_id=couple.id,
         )
 
     return {"date": data}

@@ -239,29 +239,20 @@ async def create_wishlist_item(
 
     partner = next((m for m in couple.members if m.id != current_user.id), None)
     if partner is not None:
-        role = space_actor_role(couple.space_type)
         if category == "gifts":
             price_part = f" ({serialized['price_display']})" if serialized["price_display"] else ""
-            prio_part = " [Очень хочу]" if item.priority == "high" else ""
-            body_msg = (
-                f"{role} {current_user.display_name} добавил(а) новый подарок в вишлист: "
-                f"«{item.title}»{price_part}{prio_part}."
-            )
+            prio_part = " ⭐" if item.priority == "high" else ""
+            body_msg = f"🎁 {current_user.display_name} добавил(а) подарок: «{item.title}»{price_part}{prio_part}"
         elif category == "watch":
-            body_msg = (
-                f"{role} {current_user.display_name} добавил(а) в список «Посмотреть»: "
-                f"«{item.title}»."
-            )
+            body_msg = f"🎬 {current_user.display_name} добавил(а) «Посмотреть»: «{item.title}»"
         else:
-            prio_part = " [Главная мечта]" if item.priority == "high" else ""
-            body_msg = (
-                f"{role} {current_user.display_name} добавил(а) новую мечту: "
-                f"«{item.title}»{prio_part}."
-            )
+            prio_part = " ⭐" if item.priority == "high" else ""
+            body_msg = f"🌟 {current_user.display_name} добавил(а) мечту: «{item.title}»{prio_part}"
         background_tasks.add_task(
             send_telegram_message,
             partner.telegram_id,
             format_space_notification(couple.name, couple.space_type, body_msg),
+            couple_id=couple.id,
         )
 
     return {"item": serialized}

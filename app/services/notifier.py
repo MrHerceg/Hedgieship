@@ -1,4 +1,4 @@
-"""Telegram notification helper with live-editing batched messages (strictly zero emojis)."""
+"""Telegram notification helper with compact emoji formatting, space deep-links, Close button, and live-editing batches."""
 
 from __future__ import annotations
 
@@ -31,27 +31,51 @@ def _get_batch_lock(couple_id: int, actor_user_id: int, kind: str) -> asyncio.Lo
     return lock
 
 
-def _webapp_reply_markup() -> dict[str, Any] | None:
-    if not settings.webapp_url.startswith("https://"):
+def _build_webapp_url(couple_id: int | None = None) -> str | None:
+    base = (settings.webapp_url or "").strip()
+    if not base.startswith("https://"):
         return None
-    return {
-        "inline_keyboard": [
-            [
+    if couple_id is not None and couple_id > 0:
+        sep = "&" if "?" in base else "?"
+        return f"{base}{sep}space={couple_id}"
+    return base
+
+
+def _webapp_reply_markup(
+    couple_id: int | None = None,
+    include_webapp_button: bool = True,
+    include_close_button: bool = True,
+) -> dict[str, Any] | None:
+    row: list[dict[str, Any]] = []
+    if include_webapp_button:
+        target_url = _build_webapp_url(couple_id)
+        if target_url:
+            row.append(
                 {
                     "text": "Открыть Hedgieship",
-                    "web_app": {"url": settings.webapp_url},
+                    "web_app": {"url": target_url},
                 }
-            ]
-        ]
-    }
+            )
+    if include_close_button:
+        row.append(
+            {
+                "text": "✕ Закрыть",
+                "callback_data": "notif:close",
+            }
+        )
+    if not row:
+        return None
+    return {"inline_keyboard": [row]}
 
 
 async def send_telegram_message(
     telegram_id: int,
     text: str,
     include_webapp_button: bool = True,
+    couple_id: int | None = None,
+    include_close_button: bool = True,
 ) -> int | None:
-    """Send a gentle notification message to a user via Telegram Bot API and return message_id."""
+    """Send a compact notification message via Telegram Bot API with space deep-link and Close button."""
     if not settings.bot_token or telegram_id < 10000:
         return None
 
@@ -60,10 +84,13 @@ async def send_telegram_message(
         "text": text,
     }
 
-    if include_webapp_button:
-        markup = _webapp_reply_markup()
-        if markup:
-            payload["reply_markup"] = markup
+    markup = _webapp_reply_markup(
+        couple_id=couple_id,
+        include_webapp_button=include_webapp_button,
+        include_close_button=include_close_button,
+    )
+    if markup:
+        payload["reply_markup"] = markup
 
     url = f"https://api.telegram.org/bot{settings.bot_token}/sendMessage"
     try:
@@ -84,6 +111,8 @@ async def edit_telegram_message(
     message_id: int,
     text: str,
     include_webapp_button: bool = True,
+    couple_id: int | None = None,
+    include_close_button: bool = True,
 ) -> bool:
     """Edit an existing Telegram notification message in-place."""
     if not settings.bot_token or telegram_id < 10000 or not message_id:
@@ -94,10 +123,13 @@ async def edit_telegram_message(
         "message_id": message_id,
         "text": text,
     }
-    if include_webapp_button:
-        markup = _webapp_reply_markup()
-        if markup:
-            payload["reply_markup"] = markup
+    markup = _webapp_reply_markup(
+        couple_id=couple_id,
+        include_webapp_button=include_webapp_button,
+        include_close_button=include_close_button,
+    )
+    if markup:
+        payload["reply_markup"] = markup
 
     url = f"https://api.telegram.org/bot{settings.bot_token}/editMessageText"
     try:
@@ -125,10 +157,11 @@ def format_space_notification(
     space_type: str | None,
     body: str,
 ) -> str:
-    """Prepend space header so users with multiple spaces always see which space triggered the alert."""
-    type_lbl = "Друг" if (space_type or "couple").strip().lower() == "friend" else "Пара"
+    """Prepend compact emoji space header so multi-space users immediately see which space sent the alert."""
+    is_friend = (space_type or "couple").strip().lower() == "friend"
+    icon = "🤝" if is_friend else "💕"
     clean_name = (space_name or "Hedgieship").strip()
-    return f"Пространство «{clean_name}» ({type_lbl})\n\n{body}"
+    return f"{icon} {clean_name}\n{body}"
 
 
 def _format_batch_message(
@@ -139,20 +172,25 @@ def _format_batch_message(
     space_type: str = "couple",
 ) -> str:
     count = len(items)
-    role = space_actor_role(space_type)
     if kind == "shopping":
         header = (
-            f"{role} {actor_name} добавил(а) в список покупок:"
+            f"🛒 {actor_name} добавил(а) в покупки:"
             if count == 1
-            else f"{role} {actor_name} добавил(а) в список покупок ({count}):"
+            else f"🛒 {actor_name} добавил(а) в покупки ({count}):"
+        )
+    elif kind == "cravings":
+        header = (
+            f"✨ {actor_name} хочет прямо сейчас:"
+            if count == 1
+            else f"✨ {actor_name} хочет прямо сейчас ({count}):"
         )
     else:
         header = (
-            f"{role} {actor_name} добавил(а) в список дел:"
+            f"✅ {actor_name} добавил(а) в дела:"
             if count == 1
-            else f"{role} {actor_name} добавил(а) в список дел ({count}):"
+            else f"✅ {actor_name} добавил(а) в дела ({count}):"
         )
-    bullets = "\n".join(f"- {line}" for line in items)
+    bullets = "\n".join(f"• {line}" for line in items)
     body = f"{header}\n{bullets}"
     return format_space_notification(space_name, space_type, body) if space_name else body
 
@@ -206,6 +244,7 @@ async def notify_partner_list_addition(
                         telegram_id=recipient_telegram_id,
                         message_id=batch.telegram_message_id,
                         text=text,
+                        couple_id=couple_id,
                     )
                     if edited:
                         batch.items_json = json.dumps(updated_items, ensure_ascii=False)
@@ -216,7 +255,7 @@ async def notify_partner_list_addition(
             # Start a fresh batch message (either first time, window expired, or old message deleted)
             fresh_items = [item_line]
             text = _format_batch_message(actor_name, kind, fresh_items, space_name, space_type)
-            msg_id = await send_telegram_message(recipient_telegram_id, text)
+            msg_id = await send_telegram_message(recipient_telegram_id, text, couple_id=couple_id)
             if not msg_id:
                 return
 

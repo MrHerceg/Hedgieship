@@ -88,27 +88,22 @@ async def submit_current_week_checkin(
     partner = next((m for m in couple.members if m.id != current_user.id), None)
 
     if partner is not None and is_first_submission:
-        role = space_actor_role(couple.space_type)
         week_lbl = format_week_range(ws)
         if overview["current_week"]["both_completed"]:
-            body_msg = (
-                f"{role} {current_user.display_name} тоже прошёл(а) еженедельный опрос ({week_lbl}). "
-                "Ответы обоих открыты — заходите посмотреть сравнение и графики."
-            )
+            body_msg = f"📊 {current_user.display_name} тоже прошёл(а) чек-ин ({week_lbl}) — ответы и графики открыты!"
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,
                 format_space_notification(couple.name, couple.space_type, body_msg),
+                couple_id=couple.id,
             )
         else:
-            body_msg = (
-                f"{role} {current_user.display_name} прошёл(а) еженедельный опрос ({week_lbl}). "
-                "Ответьте на 10 вопросов, чтобы открыть ответы друг друга."
-            )
+            body_msg = f"📝 {current_user.display_name} прошёл(а) чек-ин ({week_lbl}) — ответь на 10 вопросов, чтобы открыть сравнение."
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,
                 format_space_notification(couple.name, couple.space_type, body_msg),
+                couple_id=couple.id,
             )
 
     return overview
