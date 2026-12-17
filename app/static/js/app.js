@@ -68,6 +68,15 @@
     wishlistData: null,
     datesData: null,
     checkinsData: null,
+    renderedTabKey: null,
+    dataSig: {
+      us: "",
+      home: "",
+      places: "",
+      checkins: "",
+      wishlist: "",
+      dates: "",
+    },
 
     // Optimistic pet tapping queue
     pendingTaps: 0,
@@ -247,6 +256,23 @@
     return `<span class="space-type-badge ${meta.badgeClass}${compact ? " compact" : ""}">${meta.icon}<span>${meta.label}</span></span>`;
   }
 
+  function pageSectionClass(tabKey, extraClass = "") {
+    const isTabSwitch = state.renderedTabKey !== tabKey;
+    state.renderedTabKey = tabKey;
+    return [extraClass, isTabSwitch ? "page-enter" : ""].filter(Boolean).join(" ");
+  }
+
+  function computeUsDataSig(data) {
+    return JSON.stringify({
+      couple: data.couple || null,
+      pet: data.pet || null,
+      moods: data.moods || null,
+      upcoming_dates: data.upcoming_dates || [],
+      upcoming_places: data.upcoming_places || [],
+      checkin_brief: data.checkin_brief || null,
+    });
+  }
+
   function clearSpaceCaches() {
     state.homeData = null;
     state.placesData = null;
@@ -255,6 +281,8 @@
     state.wishlistData = null;
     state.datesData = null;
     state.checkinsData = null;
+    state.renderedTabKey = null;
+    state.dataSig = { us: "", home: "", places: "", checkins: "", wishlist: "", dates: "" };
     state.checkinDraft = {};
     state.checkinDraftNote = "";
     state.checkinEditing = false;
@@ -921,6 +949,12 @@
   }
 
   async function switchTab(tab) {
+    // Re-tapping the already active tab smoothly scrolls to top without wiping or flickering DOM
+    if (tab === state.activeTab && state.renderedTabKey === tab) {
+      haptic("select");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     haptic("select");
     state.activeTab = tab;
     const navTarget = tab === "checkins" ? "us" : tab;
@@ -965,6 +999,7 @@
       state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
       state.botUsername = data.bot_username || state.botUsername;
+      state.dataSig.us = computeUsDataSig(data);
 
       if (state.user && state.user.theme) {
         applyTheme(state.user.theme);
@@ -975,6 +1010,7 @@
         renderOnboardingView();
       } else {
         renderActiveTab();
+        prefetchTabDataQuietly(state.couple.id);
       }
     } catch (err) {
       els.header.classList.add("hidden");
@@ -988,9 +1024,48 @@
     }
   }
 
+  async function prefetchTabDataQuietly(expectedCoupleId) {
+    if (!expectedCoupleId) return;
+    const isStale = () => !state.couple || state.couple.id !== expectedCoupleId;
+    try {
+      const [homeRes, placesRes, wishRes, datesRes] = await Promise.allSettled([
+        state.homeData ? Promise.resolve(state.homeData) : API.getHome(),
+        state.placesData ? Promise.resolve(state.placesData) : API.getPlaces(),
+        state.wishlistData ? Promise.resolve(state.wishlistData) : API.getWishlist(),
+        Array.isArray(state.datesData) ? Promise.resolve({ dates: state.datesData }) : API.getDates(),
+      ]);
+      if (isStale()) return;
+
+      if (homeRes.status === "fulfilled" && homeRes.value && !state.homeData) {
+        state.homeData = homeRes.value;
+        state.dataSig.home = JSON.stringify(homeRes.value);
+      }
+      if (placesRes.status === "fulfilled" && placesRes.value && !state.placesData) {
+        state.placesData = placesRes.value;
+        state.dataSig.places = JSON.stringify(placesRes.value);
+      }
+      if (wishRes.status === "fulfilled" && wishRes.value && !state.wishlistData) {
+        state.wishlistData = wishRes.value;
+        state.dataSig.wishlist = JSON.stringify(wishRes.value);
+      }
+      if (datesRes.status === "fulfilled" && datesRes.value && !Array.isArray(state.datesData)) {
+        const dates = datesRes.value.dates || [];
+        state.datesData = dates;
+        state.dataSig.dates = JSON.stringify(dates);
+      }
+    } catch (_) {
+      // Background warm-up is best-effort
+    }
+  }
+
   async function refreshBootstrapQuietly() {
     try {
       const data = await API.getMe();
+      const prevSig = state.dataSig.us;
+      const nextSig = computeUsDataSig(data);
+      const prevSpacesSig = JSON.stringify(state.spaces || []);
+      const nextSpacesSig = JSON.stringify(data.spaces || state.spaces || []);
+
       state.user = data.user;
       state.couple = data.couple;
       state.spaces = data.spaces || state.spaces;
@@ -1002,8 +1077,17 @@
       state.upcomingDates = data.upcoming_dates || [];
       state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
-      updateHeader();
-      if (state.activeTab === "us" && state.couple && state.pendingTaps === 0) {
+      state.dataSig.us = nextSig;
+
+      if (prevSpacesSig !== nextSpacesSig) {
+        updateHeader();
+      }
+      if (
+        state.activeTab === "us" &&
+        state.couple &&
+        state.pendingTaps === 0 &&
+        nextSig !== prevSig
+      ) {
         renderUsView();
       }
     } catch (_) {
@@ -1012,27 +1096,41 @@
   }
 
   async function loadHomeData() {
+    const hadData = Boolean(state.homeData);
     try {
-      state.homeData = await API.getHome();
-      if (state.activeTab === "home") renderHomeView();
+      const fresh = await API.getHome();
+      const sig = JSON.stringify(fresh);
+      const changed = !hadData || sig !== state.dataSig.home;
+      state.homeData = fresh;
+      state.dataSig.home = sig;
+      if (state.activeTab === "home" && changed) renderHomeView();
     } catch (err) {
       showToast(err.message);
     }
   }
 
   async function loadPlacesData() {
+    const hadData = Boolean(state.placesData);
     try {
-      state.placesData = await API.getPlaces();
-      if (state.activeTab === "places") renderPlacesView();
+      const fresh = await API.getPlaces();
+      const sig = JSON.stringify(fresh);
+      const changed = !hadData || sig !== state.dataSig.places;
+      state.placesData = fresh;
+      state.dataSig.places = sig;
+      if (state.activeTab === "places" && changed) renderPlacesView();
     } catch (err) {
       showToast(err.message);
     }
   }
 
   async function loadCheckinsData() {
+    const hadData = Boolean(state.checkinsData);
     try {
       const data = await API.getCheckins();
+      const sig = JSON.stringify(data);
+      const changed = !hadData || sig !== state.dataSig.checkins;
       state.checkinsData = data;
+      state.dataSig.checkins = sig;
       if (data.current_week) {
         state.checkinBrief = {
           week_label: data.current_week.week_label,
@@ -1046,27 +1144,37 @@
       if (unlocked.length > 0 && !unlocked.some((w) => w.week_start === state.chartWeekStart)) {
         state.chartWeekStart = unlocked[0].week_start;
       }
-      if (state.activeTab === "checkins") renderCheckinsView();
+      if (state.activeTab === "checkins" && changed) renderCheckinsView();
     } catch (err) {
       showToast(err.message);
     }
   }
 
   async function loadWishlistData() {
+    const hadData = Boolean(state.wishlistData);
     try {
-      state.wishlistData = await API.getWishlist();
-      if (state.activeTab === "wishlist") renderWishlistView();
+      const fresh = await API.getWishlist();
+      const sig = JSON.stringify(fresh);
+      const changed = !hadData || sig !== state.dataSig.wishlist;
+      state.wishlistData = fresh;
+      state.dataSig.wishlist = sig;
+      if (state.activeTab === "wishlist" && changed) renderWishlistView();
     } catch (err) {
       showToast(err.message);
     }
   }
 
   async function loadDatesData() {
+    const hadData = Array.isArray(state.datesData);
     try {
       const res = await API.getDates();
-      state.datesData = res.dates || [];
+      const dates = res.dates || [];
+      const sig = JSON.stringify(dates);
+      const changed = !hadData || sig !== state.dataSig.dates;
+      state.datesData = dates;
       state.upcomingDates = state.datesData.slice(0, 3);
-      if (state.activeTab === "dates") renderDatesView();
+      state.dataSig.dates = sig;
+      if (state.activeTab === "dates" && changed) renderDatesView();
     } catch (err) {
       showToast(err.message);
     }
@@ -1093,7 +1201,7 @@
     const st = state.onboardingSpaceType || "couple";
     const isFriend = st === "friend";
     els.main.innerHTML = `
-      <section class="onboarding-wrap page-enter">
+      <section class="${pageSectionClass("onboarding", "onboarding-wrap")}">
         <div class="card onboarding-hero">
           <div class="onboarding-art-wrap">
             <img src="/static/assets/pets/welcome_duo.png" alt="Ёжик и медвежонок" class="onboarding-art" />
@@ -1356,7 +1464,7 @@
         : "";
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("us")}">
         <!-- Couple Header Card -->
         <div class="card couple-card">
           <button type="button" class="couple-card-edit" id="btn-edit-couple-inline" aria-label="Редактировать пространство">
@@ -2226,7 +2334,7 @@
     }
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("home")}">
         <div class="section-heading">
           <div>
             <h1 class="page-title">Дом</h1>
@@ -2790,7 +2898,7 @@
     const visitedCount = sec === "trip" ? counts.trips_visited : counts.dates_visited;
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("places")}">
         <div class="section-heading">
           <div>
             <h1 class="page-title">Места</h1>
@@ -3646,7 +3754,7 @@
     }
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("checkins")}">
         <button type="button" class="subpage-back-btn" id="btn-checkin-back">
           ${ICONS.chevronLeft}
           <span>На главную</span>
@@ -4587,7 +4695,7 @@
     }
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("wishlist")}">
         <div class="section-heading">
           <div>
             <h1 class="page-title">Наш вишлист</h1>
@@ -5106,7 +5214,7 @@
     }
 
     els.main.innerHTML = `
-      <section class="page-enter">
+      <section class="${pageSectionClass("dates")}">
         <div class="section-heading">
           <div>
             <h1 class="page-title">Важные даты</h1>

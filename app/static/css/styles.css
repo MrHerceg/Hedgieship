@@ -482,17 +482,17 @@ img {
 }
 
 .page-enter {
-  animation: pageFadeUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pageFadeUp 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes pageFadeUp {
   from {
-    opacity: 0;
-    transform: translateY(10px);
+    opacity: 0.94;
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
