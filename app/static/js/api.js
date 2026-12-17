@@ -43,6 +43,8 @@
     getMe: () => request("GET", "/me"),
     setTheme: (theme) => request("PATCH", "/me/theme", { theme }),
 
+    getSpaces: () => request("GET", "/couple/spaces"),
+    switchSpace: (coupleId) => request("POST", "/couple/switch", { couple_id: coupleId }),
     createCouple: (payload) => request("POST", "/couple/create", payload),
     joinCouple: (code) => request("POST", "/couple/join", { code }),
     updateCouple: (payload) => request("PATCH", "/couple", payload),

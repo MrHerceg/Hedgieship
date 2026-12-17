@@ -34,6 +34,7 @@
   const state = {
     user: null,
     couple: null,
+    spaces: [],
     pet: null,
     moods: null,
     upcomingDates: [],
@@ -55,6 +56,7 @@
     chartWeekStart: null,
     chartInspectIdx: 0,
     onboardingSpecies: "hedgehog",
+    onboardingSpaceType: "couple",
 
     homeData: null,
     wishlistData: null,
@@ -203,7 +205,10 @@
 
   function shareInviteInTelegram(couple) {
     if (!couple || !couple.invite_link) return;
-    const shareText = `Присоединяйся к нашей паре в Hedgieship! Код приглашения: ${couple.invite_code}`;
+    const isFriend = couple.space_type === "friend";
+    const shareText = isFriend
+      ? `Присоединяйся к нашему пространству друзей в Hedgieship! Код приглашения: ${couple.invite_code}`
+      : `Присоединяйся к нашей паре в Hedgieship! Код приглашения: ${couple.invite_code}`;
     const shareUrl =
       `https://t.me/share/url?url=${encodeURIComponent(couple.invite_link)}` +
       `&text=${encodeURIComponent(shareText)}`;
@@ -212,6 +217,108 @@
     } else {
       window.open(shareUrl, "_blank", "noopener");
     }
+  }
+
+  function spaceTypeMeta(spaceType) {
+    if (spaceType === "friend") {
+      return {
+        key: "friend",
+        label: "Друг",
+        icon: ICONS.users,
+        badgeClass: "is-friend",
+      };
+    }
+    return {
+      key: "couple",
+      label: "Пара",
+      icon: ICONS.heartFilled,
+      badgeClass: "is-couple",
+    };
+  }
+
+  function renderSpaceTypeBadge(spaceType, compact = false) {
+    const meta = spaceTypeMeta(spaceType);
+    return `<span class="space-type-badge ${meta.badgeClass}${compact ? " compact" : ""}">${meta.icon}<span>${meta.label}</span></span>`;
+  }
+
+  function clearSpaceCaches() {
+    state.homeData = null;
+    state.wishlistData = null;
+    state.datesData = null;
+    state.checkinsData = null;
+    state.checkinDraft = {};
+    state.checkinDraftNote = "";
+    state.checkinEditing = false;
+    state.chartWeekStart = null;
+    state.pendingTaps = 0;
+    if (state.tapFlushTimer) {
+      clearTimeout(state.tapFlushTimer);
+      state.tapFlushTimer = null;
+    }
+  }
+
+  async function switchToSpace(coupleId) {
+    if (!coupleId || (state.couple && state.couple.id === coupleId)) {
+      dismissSheetAnimated();
+      return;
+    }
+    haptic("select");
+    try {
+      const res = await API.switchSpace(coupleId);
+      clearSpaceCaches();
+      state.couple = res.couple;
+      state.pet = res.pet;
+      state.spaces = res.spaces || state.spaces;
+      closeSheet();
+      updateHeader();
+      await loadBootstrap();
+      if (state.activeTab === "home") await loadHomeData();
+      else if (state.activeTab === "checkins") await loadCheckinsData();
+      else if (state.activeTab === "wishlist") await loadWishlistData();
+      else if (state.activeTab === "dates") await loadDatesData();
+      haptic("notify", "success");
+      showToast(`Пространство: ${res.couple.name}`);
+    } catch (err) {
+      haptic("notify", "error");
+      showToast(err.message);
+    }
+  }
+
+  function renderSpacesListHtml(spaces) {
+    const list = Array.isArray(spaces) ? spaces : [];
+    if (list.length === 0) {
+      return `<div class="empty-state" style="padding: 16px 8px;"><p class="empty-state-desc">Пока нет пространств</p></div>`;
+    }
+    return `
+      <div class="space-list">
+        ${list
+          .map((sp) => {
+            const isActive = Boolean(sp.is_active || (state.couple && state.couple.id === sp.id));
+            const subParts = [esc(sp.pet_name || "Питомец")];
+            if (!sp.is_complete) subParts.push("Ожидает приглашённого");
+            return `
+              <button type="button" class="space-list-card ${isActive ? "active" : ""}" data-switch-space="${sp.id}">
+                <span class="space-list-avatars">
+                  ${renderAvatar(sp.me)}
+                  ${renderAvatar(sp.partner, "partner-tint")}
+                </span>
+                <span class="space-list-info">
+                  <span class="space-list-top">
+                    <span class="space-list-name">${esc(sp.name)}</span>
+                    ${renderSpaceTypeBadge(sp.space_type, true)}
+                  </span>
+                  <span class="space-list-sub">
+                    <span>${subParts.join(" · ")}</span>
+                    <span class="space-list-flame">${ICONS.flame}<span>${sp.streak_days || 0} дн.</span></span>
+                  </span>
+                </span>
+                <span class="space-list-status" aria-hidden="true">
+                  ${isActive ? ICONS.check : ICONS.chevronRight}
+                </span>
+              </button>`;
+          })
+          .join("")}
+      </div>`;
   }
 
   function openExternalLink(url) {
@@ -764,7 +871,7 @@
     });
 
     els.headerAvatars.addEventListener("click", () => {
-      if (state.couple) openSettingsSheet();
+      if (state.couple) openSpacesSheet();
     });
 
     els.headerSettingsBtn.addEventListener("click", () => {
@@ -787,10 +894,19 @@
     }
     els.header.classList.remove("hidden");
     els.bottomNav.classList.remove("hidden");
+    const count = state.spaces ? state.spaces.length : 1;
+    els.headerAvatars.setAttribute(
+      "aria-label",
+      `Переключить пространство (${state.couple.name})`
+    );
     els.headerAvatars.innerHTML = `
       <span class="avatar-pair-sm">
         ${renderAvatar(state.couple.me)}
         ${renderAvatar(state.couple.partner, "partner-tint")}
+      </span>
+      <span class="header-space-meta">
+        ${count > 1 ? `<span class="header-space-count">${count}</span>` : ""}
+        <span class="header-space-chevron">${ICONS.chevronDown}</span>
       </span>`;
   }
 
@@ -828,6 +944,7 @@
       const data = await API.getMe();
       state.user = data.user;
       state.couple = data.couple;
+      state.spaces = data.spaces || [];
       state.pet = data.pet;
       state.moods = data.moods;
       state.upcomingDates = data.upcoming_dates || [];
@@ -861,6 +978,7 @@
       const data = await API.getMe();
       state.user = data.user;
       state.couple = data.couple;
+      state.spaces = data.spaces || state.spaces;
       // Preserve optimistic taps if user is actively tapping right now
       if (state.pendingTaps === 0 && !state.isFlushingTaps) {
         state.pet = data.pet;
@@ -942,10 +1060,12 @@
   }
 
   // =========================================================================
-  // 1. Onboarding View (Create Couple or Enter Invite Code)
+  // 1. Onboarding View (Create Space or Enter Invite Code)
   // =========================================================================
   function renderOnboardingView() {
     const sp = state.onboardingSpecies;
+    const st = state.onboardingSpaceType || "couple";
+    const isFriend = st === "friend";
     els.main.innerHTML = `
       <section class="onboarding-wrap page-enter">
         <div class="card onboarding-hero">
@@ -954,10 +1074,24 @@
           </div>
           <h1 class="onboarding-title">Hedgieship</h1>
           <p class="onboarding-desc">
-            Нежное пространство для вашей пары: общий питомец, огонёк активности, вишлист подарков, важные даты и домашние списки.
+            Нежное пространство для пары или близкого друга: общий питомец, огонёк активности, вишлист, важные даты и списки.
           </p>
 
-          <div class="pet-choice-grid" style="margin-top: 20px;">
+          <div class="field-label" style="text-align: left; margin-top: 18px; margin-bottom: 8px;">Кто это для вас?</div>
+          <div class="space-type-picker">
+            <button type="button" class="space-type-card ${!isFriend ? "selected" : ""}" data-pick-space-type="couple">
+              <span class="space-type-card-icon">${ICONS.heartFilled}</span>
+              <span class="space-type-card-title">Пара</span>
+              <span class="space-type-card-sub">Для отношений</span>
+            </button>
+            <button type="button" class="space-type-card is-friend ${isFriend ? "selected" : ""}" data-pick-space-type="friend">
+              <span class="space-type-card-icon">${ICONS.users}</span>
+              <span class="space-type-card-title">Друг</span>
+              <span class="space-type-card-sub">Для дружбы</span>
+            </button>
+          </div>
+
+          <div class="pet-choice-grid" style="margin-top: 10px;">
             <button type="button" class="pet-choice-card ${sp === "hedgehog" ? "selected" : ""}" data-pick-species="hedgehog">
               <img src="/static/assets/pets/hedgehog_baby.png" alt="Ёжик" />
               <span class="pet-choice-name">Ёжик</span>
@@ -971,18 +1105,18 @@
           </div>
 
           <button id="btn-create-couple" type="button" class="btn btn-primary btn-block">
-            ${ICONS.heartFilled}
-            <span>Создать пару и получить код</span>
+            ${isFriend ? ICONS.users : ICONS.heartFilled}
+            <span>${isFriend ? "Создать пространство (Друг)" : "Создать пространство (Пара)"}</span>
           </button>
 
-          <div class="divider-label">или введите код партнёра</div>
+          <div class="divider-label">или введите код приглашения</div>
 
           <form id="join-couple-form" class="code-input-row">
             <input
               id="join-code-input"
               type="text"
               class="code-input"
-              placeholder="КОД ПАРЫ"
+              placeholder="КОД"
               maxlength="12"
               autocomplete="off"
               required
@@ -992,6 +1126,14 @@
         </div>
       </section>
     `;
+
+    els.main.querySelectorAll("[data-pick-space-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic("select");
+        state.onboardingSpaceType = btn.getAttribute("data-pick-space-type") || "couple";
+        renderOnboardingView();
+      });
+    });
 
     els.main.querySelectorAll("[data-pick-species]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1005,11 +1147,15 @@
     createBtn.addEventListener("click", async () => {
       createBtn.disabled = true;
       try {
-        const res = await API.createCouple({ pet_species: state.onboardingSpecies });
+        const res = await API.createCouple({
+          space_type: state.onboardingSpaceType || "couple",
+          pet_species: state.onboardingSpecies,
+        });
         state.couple = res.couple;
         state.pet = res.pet;
+        state.spaces = res.spaces || [];
         haptic("notify", "success");
-        showToast("Пара создана! Отправьте код вашей половинке", true);
+        showToast("Пространство создано! Отправьте код приглашения", true);
         updateHeader();
         await loadBootstrap();
       } catch (err) {
@@ -1028,8 +1174,9 @@
         const res = await API.joinCouple(code);
         state.couple = res.couple;
         state.pet = res.pet;
+        state.spaces = res.spaces || [];
         haptic("notify", "success");
-        showToast("Вы объединились в пару!", true);
+        showToast("Вы присоединились к пространству!", true);
         updateHeader();
         await loadBootstrap();
       } catch (err) {
@@ -1059,12 +1206,13 @@
     const myMood = state.moods ? state.moods.my_mood : null;
     const partnerMood = state.moods ? state.moods.partner_mood : null;
 
+    const isFriend = couple.space_type === "friend";
     const daysTileHtml =
       couple.days_together !== null
         ? `
           <button type="button" class="stat-tile" id="tile-start-date">
             <span class="stat-tile-value">${couple.days_together}</span>
-            <span class="stat-tile-label">${daysWord(couple.days_together)} вместе</span>
+            <span class="stat-tile-label">${daysWord(couple.days_together)} ${isFriend ? "дружбы" : "вместе"}</span>
           </button>`
         : `
           <button type="button" class="stat-tile dashed" id="tile-start-date">
@@ -1077,9 +1225,9 @@
         <div class="card invite-banner">
           <div class="invite-banner-top">
             <div>
-              <div style="font-weight: 800; font-size: 14.5px;">Пригласите вашу половинку</div>
+              <div style="font-weight: 800; font-size: 14.5px;">${isFriend ? "Пригласите друга" : "Пригласите вашу половинку"}</div>
               <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">
-                Отправьте код или ссылку партнёру
+                ${isFriend ? "Отправьте код или ссылку другу" : "Отправьте код или ссылку партнёру"}
               </div>
             </div>
             <span class="invite-code-pill">${esc(couple.invite_code)}</span>
@@ -1146,15 +1294,18 @@
       <section class="page-enter">
         <!-- Couple Header Card -->
         <div class="card couple-card">
-          <button type="button" class="couple-card-edit" id="btn-edit-couple-inline" aria-label="Редактировать пару">
+          <button type="button" class="couple-card-edit" id="btn-edit-couple-inline" aria-label="Редактировать пространство">
             ${ICONS.edit}
           </button>
           <div class="couple-avatars-stage">
             ${renderAvatar(couple.me)}
-            <span class="couple-heart-bridge">${ICONS.heartFilled}</span>
+            <span class="couple-heart-bridge ${isFriend ? "is-friend" : ""}">${isFriend ? ICONS.users : ICONS.heartFilled}</span>
             ${renderAvatar(couple.partner, "partner-tint")}
           </div>
           <h2 class="couple-name-title">${esc(couple.name)}</h2>
+          <div class="couple-type-row">
+            ${renderSpaceTypeBadge(couple.space_type)}
+          </div>
           <div class="couple-stats-grid">
             ${daysTileHtml}
             <button type="button" class="stat-tile" id="tile-wishes">
@@ -3886,7 +4037,239 @@
   }
 
   // =========================================================================
-  // 6. Settings Modal (Couple Space, Pet Switcher, Themes, Currency)
+  // 5b. Spaces Switcher & New Space Creation Sheets
+  // =========================================================================
+  function openSpacesSheet() {
+    const spaces = state.spaces || [];
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Пространства</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <div id="spaces-sheet-list">
+          ${renderSpacesListHtml(spaces)}
+        </div>
+
+        <div class="space-sheet-actions">
+          <button type="button" class="btn btn-primary btn-block" id="spaces-create-btn">
+            ${ICONS.plus}
+            <span>Создать новое пространство</span>
+          </button>
+
+          <div class="divider-label" style="margin: 8px 0 4px;">или войти по коду</div>
+
+          <form id="spaces-join-form" class="code-input-row">
+            <input
+              id="spaces-join-code"
+              type="text"
+              class="code-input"
+              placeholder="КОД ПРИГЛАШЕНИЯ"
+              maxlength="12"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn btn-outline">Войти</button>
+          </form>
+        </div>
+      `,
+      (panel) => {
+        const bindListHandlers = () => {
+          panel.querySelectorAll("[data-switch-space]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = Number(btn.getAttribute("data-switch-space"));
+              if (id) switchToSpace(id);
+            });
+          });
+        };
+        bindListHandlers();
+
+        // Refresh spaces silently so streaks & partners stay fresh
+        API.getSpaces()
+          .then((res) => {
+            if (!res || !Array.isArray(res.spaces)) return;
+            state.spaces = res.spaces;
+            updateHeader();
+            const listWrap = panel.querySelector("#spaces-sheet-list");
+            if (listWrap && listWrap.isConnected) {
+              listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+              bindListHandlers();
+            }
+          })
+          .catch(() => {});
+
+        panel.querySelector("#spaces-create-btn").addEventListener("click", () => {
+          haptic("select");
+          openCreateSpaceSheet();
+        });
+
+        panel.querySelector("#spaces-join-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const input = panel.querySelector("#spaces-join-code");
+          const code = (input.value || "").trim();
+          if (!code) return;
+          try {
+            const res = await API.joinCouple(code);
+            clearSpaceCaches();
+            state.couple = res.couple;
+            state.pet = res.pet;
+            state.spaces = res.spaces || [];
+            closeSheet();
+            state.activeTab = "us";
+            document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+              btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
+            });
+            updateHeader();
+            await loadBootstrap();
+            haptic("notify", "success");
+            showToast(`Вы присоединились: ${res.couple.name}`, true);
+          } catch (err) {
+            haptic("notify", "error");
+            showToast(err.message);
+          }
+        });
+      }
+    );
+  }
+
+  function openCreateSpaceSheet() {
+    let pickedType = "couple";
+    let pickedSpecies = "hedgehog";
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Новое пространство</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <form id="create-space-form">
+          <div class="field">
+            <label class="field-label">Кто это для вас?</label>
+            <div class="space-type-picker" style="margin-bottom: 0;">
+              <button type="button" class="space-type-card selected" data-new-space-type="couple">
+                <span class="space-type-card-icon">${ICONS.heartFilled}</span>
+                <span class="space-type-card-title">Пара</span>
+                <span class="space-type-card-sub">Для отношений</span>
+              </button>
+              <button type="button" class="space-type-card is-friend" data-new-space-type="friend">
+                <span class="space-type-card-icon">${ICONS.users}</span>
+                <span class="space-type-card-title">Друг</span>
+                <span class="space-type-card-sub">Для близкого друга</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Название пространства (необязательно)</label>
+            <input
+              id="new-space-name"
+              name="couple_name"
+              class="field-input"
+              type="text"
+              maxlength="128"
+              placeholder="Например, Мы вдвоём"
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label">Выберите общего питомца</label>
+            <div class="pet-choice-grid" style="margin: 0;">
+              <button type="button" class="pet-choice-card selected" data-new-species="hedgehog">
+                <img src="/static/assets/pets/hedgehog_baby.png" alt="Ёжик" />
+                <span class="pet-choice-name">Ёжик</span>
+                <span class="pet-choice-sub">Уютный хранитель</span>
+              </button>
+              <button type="button" class="pet-choice-card" data-new-species="bear">
+                <img src="/static/assets/pets/bear_baby.png" alt="Медвежонок" />
+                <span class="pet-choice-name">Медвежонок</span>
+                <span class="pet-choice-sub">Ласковый спутник</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Имя питомца</label>
+            <input
+              name="pet_name"
+              class="field-input"
+              type="text"
+              maxlength="64"
+              value="Пушистик"
+              placeholder="Пушистик"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" id="btn-submit-new-space">
+            ${ICONS.plus}
+            <span>Создать пространство</span>
+          </button>
+        </form>
+      `,
+      (panel) => {
+        const nameInput = panel.querySelector("#new-space-name");
+        panel.querySelectorAll("[data-new-space-type]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            haptic("select");
+            pickedType = btn.getAttribute("data-new-space-type") || "couple";
+            panel.querySelectorAll("[data-new-space-type]").forEach((b) => {
+              b.classList.toggle("selected", b.getAttribute("data-new-space-type") === pickedType);
+            });
+            nameInput.placeholder =
+              pickedType === "friend" ? "Например, Лучшие друзья" : "Например, Мы вдвоём";
+          });
+        });
+
+        panel.querySelectorAll("[data-new-species]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            haptic("select");
+            pickedSpecies = btn.getAttribute("data-new-species") || "hedgehog";
+            panel.querySelectorAll("[data-new-species]").forEach((b) => {
+              b.classList.toggle("selected", b.getAttribute("data-new-species") === pickedSpecies);
+            });
+          });
+        });
+
+        panel.querySelector("#create-space-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const submitBtn = panel.querySelector("#btn-submit-new-space");
+          submitBtn.disabled = true;
+          const fd = new FormData(ev.target);
+          const coupleName = String(fd.get("couple_name") || "").trim();
+          const petName = String(fd.get("pet_name") || "").trim() || "Пушистик";
+          try {
+            const res = await API.createCouple({
+              space_type: pickedType,
+              couple_name: coupleName || null,
+              pet_species: pickedSpecies,
+              pet_name: petName,
+            });
+            clearSpaceCaches();
+            state.couple = res.couple;
+            state.pet = res.pet;
+            state.spaces = res.spaces || [];
+            closeSheet();
+            state.activeTab = "us";
+            document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+              btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
+            });
+            updateHeader();
+            await loadBootstrap();
+            haptic("notify", "success");
+            showToast(`Пространство создано! Код: ${res.couple.invite_code}`, true);
+          } catch (err) {
+            haptic("notify", "error");
+            showToast(err.message);
+            submitBtn.disabled = false;
+          }
+        });
+      }
+    );
+  }
+
+  // =========================================================================
+  // 6. Settings Modal (Spaces, Current Space Profile, Pet, Themes, Currency)
   // =========================================================================
   function openSettingsSheet() {
     const couple = state.couple;
@@ -3895,6 +4278,7 @@
     if (!couple || !user) return;
 
     const currentTheme = user.theme || "pearl_rose";
+    let selectedSpaceType = couple.space_type === "friend" ? "friend" : "couple";
 
     openSheet(
       `
@@ -3903,18 +4287,60 @@
           <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
         </div>
 
+        <div class="settings-section">
+          <div class="settings-section-title">Ваши пространства</div>
+          <div id="settings-spaces-list">
+            ${renderSpacesListHtml(state.spaces)}
+          </div>
+          <div class="space-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="set-create-space">
+              ${ICONS.plus}
+              <span>Создать новое</span>
+            </button>
+            <button type="button" class="btn btn-soft btn-sm" id="set-toggle-join">
+              ${ICONS.link}
+              <span>Войти по коду</span>
+            </button>
+          </div>
+          <form id="settings-join-form" class="code-input-row space-inline-join hidden">
+            <input
+              id="settings-join-code"
+              type="text"
+              class="code-input"
+              placeholder="КОД ПРИГЛАШЕНИЯ"
+              maxlength="12"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn btn-outline">Войти</button>
+          </form>
+        </div>
+
         <form id="settings-couple-form" class="settings-section">
-          <div class="settings-section-title">Пространство пары</div>
+          <div class="settings-section-title">Текущее пространство</div>
           <div class="field">
-            <label class="field-label">Название пары</label>
+            <label class="field-label">Кто это для вас?</label>
+            <div class="space-type-seg">
+              <button type="button" class="space-type-seg-btn is-couple ${selectedSpaceType === "couple" ? "active" : ""}" data-edit-space-type="couple">
+                ${ICONS.heartFilled}
+                <span>Пара</span>
+              </button>
+              <button type="button" class="space-type-seg-btn is-friend ${selectedSpaceType === "friend" ? "active" : ""}" data-edit-space-type="friend">
+                ${ICONS.users}
+                <span>Друг</span>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label">Название пространства</label>
             <input name="name" class="field-input" type="text" maxlength="128" value="${esc(couple.name)}" required />
           </div>
           <div class="field">
-            <label class="field-label">Дата начала отношений</label>
+            <label class="field-label" id="set-start-date-label">${selectedSpaceType === "friend" ? "Дата начала дружбы" : "Дата начала отношений"}</label>
             <input name="relationship_start_date" class="field-input" type="date"
                    value="${esc(couple.relationship_start_date || "")}" />
           </div>
-          <button type="submit" class="btn btn-primary btn-block btn-sm" style="height: 42px;">Сохранить профиль пары</button>
+          <button type="submit" class="btn btn-primary btn-block btn-sm" style="height: 42px;">Сохранить профиль пространства</button>
         </form>
 
         <div class="settings-section">
@@ -3930,7 +4356,7 @@
           pet
             ? `
             <div class="settings-section">
-              <div class="settings-section-title">Питомец пары</div>
+              <div class="settings-section-title">Общий питомец</div>
               <button type="button" class="btn btn-outline btn-block" id="set-open-pet">
                 ${ICONS.swap}
                 <span>${esc(pet.name)} (${esc(pet.species_label)}) — изменить</span>
@@ -3969,11 +4395,91 @@
 
         <div class="settings-section" style="margin-bottom: 4px;">
           <button type="button" class="btn btn-danger-soft btn-block btn-sm" id="set-leave-couple">
-            Покинуть текущую пару
+            Покинуть текущее пространство
           </button>
         </div>
       `,
       (panel) => {
+        const bindSettingsSpaceRows = () => {
+          panel.querySelectorAll("#settings-spaces-list [data-switch-space]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = Number(btn.getAttribute("data-switch-space"));
+              if (id) switchToSpace(id);
+            });
+          });
+        };
+        bindSettingsSpaceRows();
+
+        API.getSpaces()
+          .then((res) => {
+            if (!res || !Array.isArray(res.spaces)) return;
+            state.spaces = res.spaces;
+            updateHeader();
+            const listWrap = panel.querySelector("#settings-spaces-list");
+            if (listWrap && listWrap.isConnected) {
+              listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+              bindSettingsSpaceRows();
+            }
+          })
+          .catch(() => {});
+
+        panel.querySelector("#set-create-space").addEventListener("click", () => {
+          haptic("select");
+          openCreateSpaceSheet();
+        });
+
+        const joinToggleBtn = panel.querySelector("#set-toggle-join");
+        const joinForm = panel.querySelector("#settings-join-form");
+        joinToggleBtn.addEventListener("click", () => {
+          haptic("select");
+          joinForm.classList.toggle("hidden");
+          if (!joinForm.classList.contains("hidden")) {
+            const inp = panel.querySelector("#settings-join-code");
+            if (inp) inp.focus();
+          }
+        });
+
+        joinForm.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const inp = panel.querySelector("#settings-join-code");
+          const code = (inp.value || "").trim();
+          if (!code) return;
+          try {
+            const res = await API.joinCouple(code);
+            clearSpaceCaches();
+            state.couple = res.couple;
+            state.pet = res.pet;
+            state.spaces = res.spaces || [];
+            closeSheet();
+            state.activeTab = "us";
+            document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
+              btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
+            });
+            updateHeader();
+            await loadBootstrap();
+            haptic("notify", "success");
+            showToast(`Вы присоединились: ${res.couple.name}`, true);
+          } catch (err) {
+            haptic("notify", "error");
+            showToast(err.message);
+          }
+        });
+
+        const startDateLabel = panel.querySelector("#set-start-date-label");
+        panel.querySelectorAll("[data-edit-space-type]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            haptic("select");
+            selectedSpaceType = btn.getAttribute("data-edit-space-type") || "couple";
+            panel.querySelectorAll("[data-edit-space-type]").forEach((b) => {
+              b.classList.toggle("active", b.getAttribute("data-edit-space-type") === selectedSpaceType);
+            });
+            if (startDateLabel) {
+              startDateLabel.textContent =
+                selectedSpaceType === "friend" ? "Дата начала дружбы" : "Дата начала отношений";
+            }
+          });
+        });
+
         panel.querySelector("#settings-couple-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const fd = new FormData(ev.target);
@@ -3981,12 +4487,21 @@
           try {
             const res = await API.updateCouple({
               name: String(fd.get("name") || "").trim(),
+              space_type: selectedSpaceType,
               relationship_start_date: startDate || null,
               clear_start_date: !startDate,
             });
             state.couple = res.couple;
+            if (Array.isArray(res.spaces)) {
+              state.spaces = res.spaces;
+              const listWrap = panel.querySelector("#settings-spaces-list");
+              if (listWrap) {
+                listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+                bindSettingsSpaceRows();
+              }
+            }
             haptic("notify", "success");
-            showToast("Пространство пары обновлено");
+            showToast("Пространство обновлено");
             updateHeader();
             renderActiveTab();
           } catch (err) {
@@ -4031,6 +4546,7 @@
             try {
               const res = await API.updateCouple({ currency: curr });
               state.couple = res.couple;
+              if (Array.isArray(res.spaces)) state.spaces = res.spaces;
               panel.querySelectorAll("[data-pick-curr]").forEach((b) => {
                 b.classList.toggle("active", b.getAttribute("data-pick-curr") === curr);
               });
@@ -4051,16 +4567,21 @@
             return;
           }
           try {
-            await API.leaveCouple();
-            state.couple = null;
-            state.pet = null;
-            state.homeData = null;
-            state.wishlistData = null;
-            state.datesData = null;
+            const res = await API.leaveCouple();
+            clearSpaceCaches();
             closeSheet();
-            updateHeader();
-            renderOnboardingView();
-            showToast("Вы вышли из пары");
+            if (res && res.next_couple_id) {
+              state.spaces = res.spaces || [];
+              await loadBootstrap();
+              showToast("Вы покинули пространство");
+            } else {
+              state.couple = null;
+              state.pet = null;
+              state.spaces = [];
+              updateHeader();
+              renderOnboardingView();
+              showToast("Вы покинули пространство");
+            }
           } catch (err) {
             showToast(err.message);
           }

@@ -146,5 +146,22 @@ window.HedgeIcons = {
       <circle cx="13.3" cy="13" r="1.4" fill="currentColor" stroke="none"/>
       <circle cx="19.5" cy="6" r="1.4" fill="currentColor" stroke="none"/>
     </svg>`,
+  users: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.2"/>
+      <path d="M3.2 19.2a5.8 5.8 0 0 1 11.6 0"/>
+      <circle cx="16.5" cy="9.2" r="2.5"/>
+      <path d="M16.5 14.5c2.2 0 4.1 1.6 4.5 4.2"/>
+    </svg>`,
+  chevronDown: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6"/>
+    </svg>`,
+  layers: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/>
+      <path d="m3 12.2 9 4.8 9-4.8"/>
+      <path d="m3 16.6 9 4.8 9-4.8"/>
+    </svg>`,
 };
 

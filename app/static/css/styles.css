@@ -344,10 +344,71 @@ img {
 }
 
 .header-avatars-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   padding: 2px;
   border-radius: 999px;
+}
+
+.header-space-btn {
+  height: 38px;
+  padding: 3px 9px 3px 4px;
+  gap: 6px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgba(100, 70, 90, 0.06);
+  color: var(--accent-strong);
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.header-space-btn:active {
+  transform: scale(0.95);
+}
+
+.header-space-btn .avatar-pair-sm .avatar-circle {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+  border-width: 2px;
+}
+
+.header-space-btn .avatar-pair-sm .avatar-circle + .avatar-circle {
+  margin-left: -9px;
+}
+
+.header-space-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.header-space-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.header-space-chevron {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.header-space-chevron svg {
+  width: 14px;
+  height: 14px;
 }
 
 .avatar-pair-sm {
@@ -810,12 +871,24 @@ img {
 }
 
 .couple-name-title {
-  margin: 0 0 16px;
+  margin: 0 0 8px;
   font-family: "Nunito", sans-serif;
   font-size: 22px;
   font-weight: 900;
   letter-spacing: -0.015em;
   color: var(--text-primary);
+}
+
+.couple-heart-bridge.is-friend {
+  color: var(--lavender);
+  box-shadow: 0 4px 12px rgba(145, 118, 194, 0.22);
+}
+
+.couple-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
 }
 
 .couple-stats-grid {
@@ -3449,4 +3522,301 @@ input[type="date"].field-input {
   font-weight: 800;
   color: var(--text-secondary);
   margin-bottom: 3px;
+}
+
+/* ==========================================================================
+   Multi-Space Switcher, Couple/Friend Badges & Creation Sheet
+   ========================================================================== */
+.space-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.space-type-badge svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.space-type-badge.is-couple {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.space-type-badge.is-friend {
+  background: var(--lavender-soft);
+  color: var(--lavender);
+}
+
+.space-type-badge.compact {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.space-type-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.space-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 13px 10px;
+  border-radius: 18px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  text-align: center;
+  transition: transform 0.14s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.space-type-card:active {
+  transform: scale(0.97);
+}
+
+.space-type-card.selected {
+  background: var(--surface-solid);
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px var(--accent-ring);
+}
+
+.space-type-card.selected.is-friend {
+  border-color: var(--lavender);
+  box-shadow: 0 6px 18px rgba(145, 118, 194, 0.22);
+}
+
+.space-type-card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.space-type-card.is-friend .space-type-card-icon {
+  background: var(--lavender-soft);
+  color: var(--lavender);
+}
+
+.space-type-card-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.space-type-card-title {
+  font-family: "Nunito", sans-serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.space-type-card-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+.space-type-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.space-type-seg-btn {
+  height: 40px;
+  border-radius: 13px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.18s ease;
+}
+
+.space-type-seg-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.space-type-seg-btn.active.is-couple {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.space-type-seg-btn.active.is-friend {
+  background: var(--lavender-soft);
+  border-color: var(--lavender);
+  color: var(--lavender);
+}
+
+.space-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 14px;
+}
+
+.space-list-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 18px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  text-align: left;
+  min-width: 0;
+  transition: transform 0.14s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.space-list-card:active {
+  transform: scale(0.985);
+}
+
+.space-list-card.active {
+  background: var(--surface-solid);
+  border-color: var(--accent);
+  box-shadow: 0 6px 18px var(--accent-ring);
+}
+
+.space-list-avatars {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.space-list-avatars .avatar-circle {
+  width: 34px;
+  height: 34px;
+  font-size: 12.5px;
+  border-width: 2px;
+}
+
+.space-list-avatars .avatar-circle + .avatar-circle {
+  margin-left: -10px;
+}
+
+.space-list-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.space-list-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.space-list-name {
+  font-family: "Nunito", sans-serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.space-list-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.space-list-flame {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.space-list-flame svg {
+  width: 12px;
+  height: 12px;
+}
+
+.space-list-status {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+}
+
+.space-list-status svg {
+  width: 14px;
+  height: 14px;
+}
+
+.space-list-card.active .space-list-status {
+  background: var(--accent-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 10px var(--accent-ring);
+}
+
+.space-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.space-settings-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.space-settings-actions .btn {
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.space-settings-actions .btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.space-inline-join {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
 }
