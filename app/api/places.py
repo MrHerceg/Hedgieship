@@ -8,6 +8,7 @@ import random
 import re
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.common import MONTHS_SHORT_RU, require_couple
+from app.api.common import CURRENCY_SYMBOLS, MONTHS_SHORT_RU, VALID_CURRENCIES, require_couple
 from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
@@ -28,6 +29,7 @@ from app.services.place_reminders import (
     is_surprise_hidden_for,
     parse_place_event_datetime,
 )
+from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/places", tags=["places"])
 
@@ -35,6 +37,12 @@ MAX_IMAGE_BYTES = 15 * 1024 * 1024
 VALID_SECTIONS = {"date", "trip"}
 VALID_DATE_KINDS = {"planned", "spontaneous"}
 VALID_TRIP_KINDS = {"city", "trip"}
+VALID_BUDGET_TIERS = {"cheap", "medium", "expensive"}
+BUDGET_TIER_LABELS = {
+    "cheap": "Дёшево",
+    "medium": "Средне",
+    "expensive": "Дорого",
+}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -51,6 +59,10 @@ class CreatePlaceRequest(BaseModel):
     event_time: str | None = Field(default=None, max_length=5)
     end_date: date | None = None
     description: str | None = Field(default=None, max_length=1500)
+    budget_tier: str | None = Field(default=None)  # cheap | medium | expensive
+    budget_amount: Decimal | None = Field(default=None, ge=0, le=99999999)
+    budget_currency: str | None = Field(default=None, max_length=8)
+    tags: list[str] | None = None
     url: str | None = Field(default=None, max_length=512)
     image_url: str | None = Field(default=None, max_length=512)
     is_surprise: bool = False
@@ -70,6 +82,12 @@ class UpdatePlaceRequest(BaseModel):
     end_date: date | None = None
     clear_end_date: bool = False
     description: str | None = Field(default=None, max_length=1500)
+    budget_tier: str | None = None
+    clear_budget_tier: bool = False
+    budget_amount: Decimal | None = Field(default=None, ge=0, le=99999999)
+    clear_budget_amount: bool = False
+    budget_currency: str | None = None
+    tags: list[str] | None = None
     url: str | None = Field(default=None, max_length=512)
     image_url: str | None = Field(default=None, max_length=512)
     is_surprise: bool | None = None
@@ -190,6 +208,12 @@ def serialize_place(
             "countdown_text": cd["countdown_text"],
             "countdown_kind": cd["countdown_kind"],
             "description": "Подробности, фото и место откроются автоматически к началу или когда автор раскроет сюрприз.",
+            "budget_tier": None,
+            "budget_tier_label": None,
+            "budget_amount": None,
+            "budget_currency": None,
+            "budget_display": None,
+            "tags": [],
             "url": None,
             "image_url": None,
             "placeholder_url": default_placeholder,
@@ -224,6 +248,20 @@ def serialize_place(
         )
     )
 
+    tier = item.budget_tier if item.budget_tier in VALID_BUDGET_TIERS else None
+    curr = item.budget_currency if item.budget_currency in VALID_CURRENCIES else couple.currency
+    sym = CURRENCY_SYMBOLS.get(curr, curr)
+    amount_num = float(item.budget_amount) if item.budget_amount is not None else None
+    if amount_num is not None:
+        fmt_amt = (
+            f"{int(amount_num):,}".replace(",", " ")
+            if amount_num.is_integer()
+            else f"{amount_num:,.2f}".replace(",", " ")
+        )
+        budget_display = f"{fmt_amt} {sym}"
+    else:
+        budget_display = None
+
     return {
         "id": item.id,
         "section": item.section,
@@ -239,6 +277,12 @@ def serialize_place(
         "countdown_text": cd["countdown_text"],
         "countdown_kind": cd["countdown_kind"],
         "description": item.description,
+        "budget_tier": tier,
+        "budget_tier_label": BUDGET_TIER_LABELS.get(tier) if tier else None,
+        "budget_amount": amount_num,
+        "budget_currency": curr,
+        "budget_display": budget_display,
+        "tags": parse_tags_json(item.tags_json),
         "url": item.url,
         "image_url": item.image_url,
         "placeholder_url": default_placeholder,
@@ -345,6 +389,13 @@ async def create_place(
     end_date = body.end_date if (section == "trip" and body.end_date and (not ev_date or body.end_date >= ev_date)) else None
     kind = _normalize_kind(section, body.place_kind, has_date=ev_date is not None)
     is_surprise = bool(body.is_surprise and section == "date")
+    b_tier = (body.budget_tier or "").strip().lower()
+    if b_tier not in VALID_BUDGET_TIERS:
+        b_tier = None
+    b_curr = (body.budget_currency or couple.currency).strip().upper()
+    if b_curr not in VALID_CURRENCIES:
+        b_curr = couple.currency
+    cleaned_tags = await register_space_tags(db, couple.id, "places", body.tags)
 
     item = PlaceItem(
         couple_id=couple.id,
@@ -357,6 +408,10 @@ async def create_place(
         event_time=ev_time if section == "date" else None,
         end_date=end_date,
         description=(body.description.strip()[:1500] if body.description and body.description.strip() else None),
+        budget_tier=b_tier if section == "trip" else None,
+        budget_amount=body.budget_amount if section == "trip" else None,
+        budget_currency=b_curr if (section == "trip" and body.budget_amount is not None) else None,
+        tags_json=dump_tags_json(cleaned_tags),
         url=_clean_url(body.url),
         image_url=_clean_url(body.image_url),
         is_surprise=is_surprise,
@@ -390,8 +445,11 @@ async def create_place(
             section_lbl = "город" if item.place_kind == "city" else "путешествие"
             when = f"\nДаты: {date_str}" + (f" — {format_place_date_ru(item.end_date)}" if item.end_date else "") if date_str else ""
             loc = f"\nЛокация: {item.location}" if item.location else ""
+            ser_preview = serialize_place(item, couple, current_user, users_by_id)
+            budget_bits = [b for b in (ser_preview["budget_tier_label"], ser_preview["budget_display"]) if b]
+            bud = f"\nБюджет: {' · '.join(budget_bits)}" if budget_bits else ""
             body_msg = (
-                f"{role} {current_user.display_name} добавил(а) {section_lbl} в раздел «Места»: «{item.title}».{loc}{when}"
+                f"{role} {current_user.display_name} добавил(а) {section_lbl} в раздел «Места»: «{item.title}».{loc}{when}{bud}"
             )
         else:
             when = f"\nКогда: {date_str}{time_str}" if date_str else ""
@@ -470,6 +528,22 @@ async def update_place(
         item.place_kind = _normalize_kind(item.section, body.place_kind, has_date=item.event_date is not None)
     if body.description is not None:
         item.description = body.description.strip()[:1500] or None
+    if body.clear_budget_tier:
+        item.budget_tier = None
+    elif body.budget_tier is not None:
+        bt = body.budget_tier.strip().lower()
+        item.budget_tier = bt if bt in VALID_BUDGET_TIERS else None
+    if body.clear_budget_amount:
+        item.budget_amount = None
+    elif body.budget_amount is not None:
+        item.budget_amount = body.budget_amount
+    if body.budget_currency is not None:
+        bc = body.budget_currency.strip().upper()
+        if bc in VALID_CURRENCIES:
+            item.budget_currency = bc
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "places", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
     if body.url is not None:
         item.url = _clean_url(body.url)
     if body.image_url is not None:

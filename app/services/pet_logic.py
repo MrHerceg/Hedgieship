@@ -16,16 +16,54 @@ from app.services.couple_service import get_space_members
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
 MAX_FREEZE_LOOKBACK_DAYS = 31
-VALID_SPECIES = {"hedgehog", "bear"}
+VALID_SPECIES = {"hedgehog", "bear", "cat", "dog"}
 
 SPECIES_META = {
     "hedgehog": {
         "label": "Ёжик",
-        "description": "Нежный и уютный хранитель вашей пары",
+        "description": "Нежный и уютный хранитель",
     },
     "bear": {
         "label": "Медвежонок",
-        "description": "Тёплый и ласковый спутник вашей пары",
+        "description": "Тёплый и ласковый спутник",
+    },
+    "cat": {
+        "label": "Котик",
+        "description": "Мягкий и игривый мурлыка",
+    },
+    "dog": {
+        "label": "Собачка",
+        "description": "Верный и радостный друг",
+    },
+}
+
+VALID_SCENES = {"none", "cozy_room", "meadow", "evening_terrace", "cafe_window"}
+
+SCENE_META = {
+    "none": {
+        "label": "Без фона",
+        "description": "Чистый пастельный фон в цветах темы",
+        "image_url": None,
+    },
+    "cozy_room": {
+        "label": "Уютная гостиная",
+        "description": "Солнечная комната с мягким ковром",
+        "image_url": "/static/assets/scenes/cozy_room.webp",
+    },
+    "meadow": {
+        "label": "Цветочная поляна",
+        "description": "Нежные холмы и полевые цветы",
+        "image_url": "/static/assets/scenes/meadow.webp",
+    },
+    "evening_terrace": {
+        "label": "Вечерняя веранда",
+        "description": "Тёплые гирлянды и закатное небо",
+        "image_url": "/static/assets/scenes/evening_terrace.webp",
+    },
+    "cafe_window": {
+        "label": "Кофейня у окна",
+        "description": "Уютный подоконник и свежая выпечка",
+        "image_url": "/static/assets/scenes/cafe_window.webp",
     },
 }
 
@@ -200,12 +238,17 @@ async def serialize_pet_state(
 
     stage_key, stage_label = get_growth_stage(pet.level)
     xp_needed = xp_for_next_level(pet.level)
+    scene_key = pet.scene if getattr(pet, "scene", "none") in VALID_SCENES else "none"
+    scene_info = SCENE_META[scene_key]
 
     return {
         "id": pet.id,
         "name": pet.name,
         "species": pet.species,
         "species_label": SPECIES_META.get(pet.species, SPECIES_META["hedgehog"])["label"],
+        "scene": scene_key,
+        "scene_label": scene_info["label"],
+        "scene_image_url": scene_info["image_url"],
         "level": pet.level,
         "stage": stage_key,
         "stage_label": stage_label,

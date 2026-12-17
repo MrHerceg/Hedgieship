@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models import ShoppingItem, TodoItem, User
 from app.services.couple_service import get_space_members
 from app.services.notifier import notify_partner_list_addition
+from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/home", tags=["home"])
 
@@ -57,18 +58,21 @@ class CreateShoppingRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=160)
     list_type: str = Field(default="groceries")  # groceries | other
     category: str | None = Field(default=None, max_length=48)
+    tags: list[str] | None = None
 
 
 class UpdateShoppingRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=160)
     category: str | None = Field(default=None, max_length=48)
     is_bought: bool | None = None
+    tags: list[str] | None = None
 
 
 class CreateTodoRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     assigned_to_user_id: int | None = None
     priority: str = Field(default="normal")  # normal | high
+    tags: list[str] | None = None
 
 
 class UpdateTodoRequest(BaseModel):
@@ -77,6 +81,7 @@ class UpdateTodoRequest(BaseModel):
     assigned_to_user_id: int | None = None
     clear_assignee: bool = False
     priority: str | None = None
+    tags: list[str] | None = None
 
 
 @router.get("")
@@ -99,6 +104,7 @@ async def get_home_data(
             "title": item.title,
             "list_type": item.list_type,
             "category": item.category,
+            "tags": parse_tags_json(item.tags_json),
             "is_bought": item.is_bought,
             "added_by": members_map.get(item.added_by_user_id),
         }
@@ -116,6 +122,7 @@ async def get_home_data(
             "title": item.title,
             "is_done": item.is_done,
             "priority": item.priority,
+            "tags": parse_tags_json(item.tags_json),
             "assigned_to": members_map.get(item.assigned_to_user_id),
             "created_by": members_map.get(item.created_by_user_id),
         }
@@ -141,11 +148,13 @@ async def add_shopping_item(
     title = body.title.strip()[:160]
     category = infer_shopping_category(title, body.category, list_type)
 
+    cleaned_tags = await register_space_tags(db, couple.id, "shopping", body.tags)
     item = ShoppingItem(
         couple_id=couple.id,
         title=title,
         list_type=list_type,
         category=category,
+        tags_json=dump_tags_json(cleaned_tags),
         added_by_user_id=current_user.id,
     )
     db.add(item)
@@ -173,6 +182,7 @@ async def add_shopping_item(
             "title": item.title,
             "list_type": item.list_type,
             "category": item.category,
+            "tags": parse_tags_json(item.tags_json),
             "is_bought": item.is_bought,
             "added_by": serialize_user(current_user),
         }
@@ -203,10 +213,21 @@ async def update_shopping_item(
         item.category = body.category.strip()[:48]
     if body.is_bought is not None:
         item.is_bought = body.is_bought
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "shopping", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)
-    return {"item": {"id": item.id, "title": item.title, "category": item.category, "is_bought": item.is_bought}}
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "category": item.category,
+            "tags": parse_tags_json(item.tags_json),
+            "is_bought": item.is_bought,
+        }
+    }
 
 
 @router.delete("/shopping/{item_id}")
@@ -261,11 +282,13 @@ async def add_todo_item(
     assignee_id = body.assigned_to_user_id if body.assigned_to_user_id in member_ids else None
     priority = "high" if body.priority == "high" else "normal"
 
+    cleaned_tags = await register_space_tags(db, couple.id, "todos", body.tags)
     item = TodoItem(
         couple_id=couple.id,
         title=body.title.strip()[:200],
         assigned_to_user_id=assignee_id,
         priority=priority,
+        tags_json=dump_tags_json(cleaned_tags),
         created_by_user_id=current_user.id,
     )
     db.add(item)
@@ -293,6 +316,7 @@ async def add_todo_item(
             "title": item.title,
             "is_done": item.is_done,
             "priority": item.priority,
+            "tags": parse_tags_json(item.tags_json),
             "assigned_to_user_id": item.assigned_to_user_id,
         }
     }
@@ -328,10 +352,21 @@ async def update_todo_item(
             item.assigned_to_user_id = body.assigned_to_user_id
     if body.priority in {"normal", "high"}:
         item.priority = body.priority
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "todos", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)
-    return {"item": {"id": item.id, "title": item.title, "is_done": item.is_done, "priority": item.priority}}
+    return {
+        "item": {
+            "id": item.id,
+            "title": item.title,
+            "is_done": item.is_done,
+            "priority": item.priority,
+            "tags": parse_tags_json(item.tags_json),
+        }
+    }
 
 
 @router.delete("/todos/{item_id}")

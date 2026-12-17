@@ -15,7 +15,9 @@ from app.database import get_db
 from app.models import User
 from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 from app.services.pet_logic import (
+    SCENE_META,
     SPECIES_META,
+    VALID_SCENES,
     VALID_SPECIES,
     apply_streak_freeze,
     get_or_create_pet,
@@ -34,6 +36,7 @@ class TapPetRequest(BaseModel):
 class UpdatePetRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     species: str | None = Field(default=None)
+    scene: str | None = Field(default=None)
 
 
 class FreezeDayRequest(BaseModel):
@@ -153,6 +156,7 @@ async def update_pet(
     couple = await require_couple(db, current_user)
     pet = await get_or_create_pet(db, couple.id)
     species_changed = False
+    scene_changed = False
 
     if body.name is not None:
         cleaned = body.name.strip()
@@ -164,21 +168,40 @@ async def update_pet(
         if sp not in VALID_SPECIES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Доступны только ёжик (hedgehog) и медвежонок (bear)",
+                detail="Доступны питомцы: ёжик, медвежонок, котик и собачка",
             )
         if pet.species != sp:
             pet.species = sp
             species_changed = True
 
+    if body.scene is not None:
+        sc = body.scene.strip().lower()
+        if sc not in VALID_SCENES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Неизвестная сцена для питомца",
+            )
+        if pet.scene != sc:
+            pet.scene = sc
+            scene_changed = True
+
     await db.commit()
     state = await serialize_pet_state(db, couple, current_user)
 
-    if species_changed:
+    if species_changed or scene_changed:
         partner = next((m for m in couple.members if m.id != current_user.id), None)
         if partner is not None:
             role = space_actor_role(couple.space_type)
-            sp_label = SPECIES_META[pet.species]["label"]
-            body_msg = f"{role} {current_user.display_name} сменил(а) образ вашего питомца {pet.name} на: {sp_label}."
+            changes = []
+            if species_changed:
+                changes.append(f"питомец — {SPECIES_META[pet.species]['label']}")
+            if scene_changed:
+                changes.append(f"сцена — {SCENE_META[pet.scene]['label']}")
+            body_msg = (
+                f"{role} {current_user.display_name} обновил(а) образ питомца {pet.name}: "
+                + ", ".join(changes)
+                + "."
+            )
             background_tasks.add_task(
                 send_telegram_message,
                 partner.telegram_id,

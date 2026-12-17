@@ -21,6 +21,7 @@ from app.database import get_db
 from app.models import Couple, User, WishlistItem
 from app.services.couple_service import get_space_members
 from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
 
@@ -37,6 +38,7 @@ class CreateWishlistRequest(BaseModel):
     image_url: str | None = Field(default=None, max_length=512)
     note: str | None = Field(default=None, max_length=600)
     priority: str = Field(default="normal")  # normal | high
+    tags: list[str] | None = None
 
 
 class UpdateWishlistRequest(BaseModel):
@@ -49,6 +51,7 @@ class UpdateWishlistRequest(BaseModel):
     image_url: str | None = Field(default=None, max_length=512)
     note: str | None = Field(default=None, max_length=600)
     priority: str | None = None
+    tags: list[str] | None = None
     is_gifted: bool | None = None
     is_completed: bool | None = None
 
@@ -121,6 +124,7 @@ def _serialize_wish(
         "link": item.link,
         "image_url": item.image_url,
         "note": item.note,
+        "tags": parse_tags_json(item.tags_json),
         "priority": item.priority,
         "is_reserved": is_reserved,
         "reserved_by_me": reserved_by_me,
@@ -213,6 +217,7 @@ async def create_wishlist_item(
     if curr not in VALID_CURRENCIES:
         curr = couple.currency
 
+    cleaned_tags = await register_space_tags(db, couple.id, "wishlist", body.tags)
     item = WishlistItem(
         couple_id=couple.id,
         owner_user_id=current_user.id,
@@ -223,6 +228,7 @@ async def create_wishlist_item(
         link=_sanitize_url(body.link),
         image_url=_sanitize_url(body.image_url),
         note=body.note.strip()[:600] if body.note else None,
+        tags_json=dump_tags_json(cleaned_tags),
         priority="high" if body.priority == "high" else "normal",
     )
     db.add(item)
@@ -314,6 +320,9 @@ async def update_wishlist_item(
         item.note = body.note.strip()[:600] or None
     if body.priority in {"normal", "high"}:
         item.priority = body.priority
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "wishlist", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
     if completed_val is not None:
         item.is_gifted = completed_val
 

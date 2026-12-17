@@ -93,7 +93,8 @@ class Pet(Base):
         Integer, ForeignKey("couples.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(64), default="Пушистик", nullable=False)
-    species: Mapped[str] = mapped_column(String(16), default="hedgehog", nullable=False)  # hedgehog | bear
+    species: Mapped[str] = mapped_column(String(16), default="hedgehog", nullable=False)  # hedgehog | bear | cat | dog
+    scene: Mapped[str] = mapped_column(String(32), default="none", nullable=False)  # none | cozy_room | meadow | evening_terrace | cafe_window
     level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -183,6 +184,7 @@ class ImportantDate(Base):
     is_recurring: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     category: Mapped[str] = mapped_column(String(32), default="special", nullable=False)
     note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -199,6 +201,7 @@ class ShoppingItem(Base):
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     list_type: Mapped[str] = mapped_column(String(24), default="groceries", nullable=False)  # groceries | other
     category: Mapped[str] = mapped_column(String(48), default="Другое", nullable=False)
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_bought: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     added_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -219,6 +222,7 @@ class TodoItem(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     priority: Mapped[str] = mapped_column(String(16), default="normal", nullable=False)  # normal | high
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -244,6 +248,7 @@ class WishlistItem(Base):
     link: Mapped[str | None] = mapped_column(String(512), nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     note: Mapped[str | None] = mapped_column(String(600), nullable=True)
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[str] = mapped_column(String(16), default="normal", nullable=False)  # normal | high
     reserved_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -313,6 +318,10 @@ class PlaceItem(Base):
     event_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # HH:MM
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    budget_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)  # cheap | medium | expensive
+    budget_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    budget_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    tags_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     is_surprise: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -327,4 +336,19 @@ class PlaceItem(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class SpaceTag(Base):
+    __tablename__ = "space_tags"
+    __table_args__ = (UniqueConstraint("couple_id", "scope", "name", name="uq_space_tag_couple_scope_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    scope: Mapped[str] = mapped_column(
+        String(24), index=True, nullable=False
+    )  # shopping | todos | places | wishlist | dates
+    name: Mapped[str] = mapped_column(String(48), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 

@@ -130,6 +130,50 @@ async def _run_safe_migrations(conn) -> None:
         )
     )
 
+    # Helper for idempotent ADD COLUMN migrations
+    async def _ensure_col(table_name: str, col_name: str, alter_sql: str) -> None:
+        chk = await conn.execute(
+            text(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+                "WHERE TABLE_SCHEMA = :db AND TABLE_NAME = :tbl AND COLUMN_NAME = :col"
+            ),
+            {"db": settings.mysql_database, "tbl": table_name, "col": col_name},
+        )
+        if chk.scalar_one() == 0:
+            await conn.execute(text(alter_sql))
+
+    # 6. Add pets.scene (custom backdrop behind pet)
+    await _ensure_col(
+        "pets",
+        "scene",
+        "ALTER TABLE pets ADD COLUMN scene VARCHAR(32) NOT NULL DEFAULT 'none' AFTER species",
+    )
+
+    # 7. Add trip budget fields to place_items
+    await _ensure_col(
+        "place_items",
+        "budget_tier",
+        "ALTER TABLE place_items ADD COLUMN budget_tier VARCHAR(16) NULL AFTER description",
+    )
+    await _ensure_col(
+        "place_items",
+        "budget_amount",
+        "ALTER TABLE place_items ADD COLUMN budget_amount DECIMAL(12, 2) NULL AFTER budget_tier",
+    )
+    await _ensure_col(
+        "place_items",
+        "budget_currency",
+        "ALTER TABLE place_items ADD COLUMN budget_currency VARCHAR(8) NULL AFTER budget_amount",
+    )
+
+    # 8. Add tags_json column across all record tables
+    for tbl in ("important_dates", "shopping_items", "todo_items", "wishlist_items", "place_items"):
+        await _ensure_col(
+            tbl,
+            "tags_json",
+            f"ALTER TABLE {tbl} ADD COLUMN tags_json TEXT NULL",
+        )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""

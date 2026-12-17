@@ -26,6 +26,7 @@ from app.api.places import serialize_place
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
 from app.services.pet_logic import serialize_pet_state
+from app.services.tag_service import get_space_tags_map
 
 router = APIRouter(tags=["me"])
 
@@ -58,6 +59,7 @@ async def get_bootstrap(
             "upcoming_dates": [],
             "upcoming_places": [],
             "checkin_brief": None,
+            "tags_map": {},
             "bot_username": settings.bot_username,
         }
 
@@ -132,6 +134,7 @@ async def get_bootstrap(
     upcoming_places = [{k: v for k, v in p.items() if k != "_sort_days"} for p in serialized_places[:2]]
 
     checkin_brief = await get_current_week_brief(db, couple, current_user)
+    tags_map = await get_space_tags_map(db, couple.id)
 
     return {
         "user": user_data,
@@ -142,6 +145,7 @@ async def get_bootstrap(
         "upcoming_dates": upcoming,
         "upcoming_places": upcoming_places,
         "checkin_brief": checkin_brief,
+        "tags_map": tags_map,
         "bot_username": settings.bot_username,
     }
 

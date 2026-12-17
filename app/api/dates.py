@@ -17,6 +17,7 @@ from app.database import get_db
 from app.models import ImportantDate, User
 from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 from app.services.pet_logic import format_date_ru
+from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/dates", tags=["dates"])
 
@@ -29,6 +30,7 @@ class CreateDateRequest(BaseModel):
     is_recurring: bool = True
     category: str = "special"
     note: str | None = Field(default=None, max_length=300)
+    tags: list[str] | None = None
 
 
 class UpdateDateRequest(BaseModel):
@@ -37,6 +39,7 @@ class UpdateDateRequest(BaseModel):
     is_recurring: bool | None = None
     category: str | None = None
     note: str | None = Field(default=None, max_length=300)
+    tags: list[str] | None = None
 
 
 def _serialize_date(item: ImportantDate, today: date) -> dict[str, Any]:
@@ -49,6 +52,7 @@ def _serialize_date(item: ImportantDate, today: date) -> dict[str, Any]:
         "recurrence_label": "Каждый год" if item.is_recurring else "Разовое событие",
         "category": item.category,
         "note": item.note,
+        "tags": parse_tags_json(item.tags_json),
         "month_short": cd["month_short"],
         "day": cd["day"],
         "year": cd["year"],
@@ -85,6 +89,7 @@ async def create_date(
     couple = await require_couple(db, current_user)
     category = body.category if body.category in VALID_CATEGORIES else "special"
 
+    cleaned_tags = await register_space_tags(db, couple.id, "dates", body.tags)
     item = ImportantDate(
         couple_id=couple.id,
         title=body.title.strip()[:160],
@@ -92,6 +97,7 @@ async def create_date(
         is_recurring=body.is_recurring,
         category=category,
         note=body.note.strip()[:300] if body.note else None,
+        tags_json=dump_tags_json(cleaned_tags),
         created_by_user_id=current_user.id,
     )
     db.add(item)
@@ -146,6 +152,9 @@ async def update_date(
         item.category = body.category
     if body.note is not None:
         item.note = body.note.strip()[:300] or None
+    if body.tags is not None:
+        cleaned_tags = await register_space_tags(db, couple.id, "dates", body.tags)
+        item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)

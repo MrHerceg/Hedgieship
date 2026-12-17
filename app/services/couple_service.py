@@ -93,7 +93,8 @@ async def create_couple_for_user(
     space_type: str = "couple",
 ) -> Couple:
     s_type = normalize_space_type(space_type)
-    species = pet_species if pet_species in {"hedgehog", "bear"} else "hedgehog"
+    # New spaces always start with Hedgehog by default; species/scenes are customized inside the app
+    species = "hedgehog"
     code = await generate_unique_invite_code(db)
     name = (couple_name or f"{user.display_name} & ...").strip()[:128]
 
