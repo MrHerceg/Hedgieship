@@ -279,13 +279,17 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-@router.get("/avatar/{telegram_id}.jpg")
-@router.get("/avatar/{telegram_id}")
+@router.get("/avatar/{telegram_id_raw}")
 async def get_avatar(
-    telegram_id: int,
+    telegram_id_raw: str,
     if_none_match: str | None = Header(default=None, alias="If-None-Match"),
 ) -> Response:
     """Proxy Telegram profile photo with true image MIME, .jpg edge caching, ETag/304, and zero DB on hit."""
+    cleaned = telegram_id_raw.removesuffix(".jpg")
+    if not cleaned.isdigit():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+    telegram_id = int(cleaned)
+
     now = time.time()
     cached = _avatar_cache.get(telegram_id)
     if cached and cached[0] > now:
