@@ -1329,6 +1329,7 @@
         ${renderAvatar(state.couple.me)}
         ${renderAvatar(state.couple.partner, "partner-tint")}
       </span>
+      <span class="header-space-name">${esc(state.couple.name)}</span>
       <span class="header-space-meta">
         ${count > 1 ? `<span class="header-space-count">${count}</span>` : ""}
         <span class="header-space-chevron">${ICONS.chevronDown}</span>
@@ -6888,11 +6889,24 @@
     if (!tg) return;
     try {
       const root = document.documentElement;
-      if (tg.safeAreaInset && typeof tg.safeAreaInset.top === "number") {
-        root.style.setProperty("--tg-safe-area-inset-top", `${tg.safeAreaInset.top}px`);
+      const saTop = tg.safeAreaInset && typeof tg.safeAreaInset.top === "number" ? tg.safeAreaInset.top : 0;
+      const csaTop =
+        tg.contentSafeAreaInset && typeof tg.contentSafeAreaInset.top === "number"
+          ? tg.contentSafeAreaInset.top
+          : 0;
+      const isFs = Boolean(tg.isFullscreen || csaTop > 0);
+      document.body.classList.toggle("tg-fullscreen", isFs);
+      if (saTop > 0) {
+        root.style.setProperty("--tg-safe-area-inset-top", `${saTop}px`);
+      } else {
+        root.style.removeProperty("--tg-safe-area-inset-top");
       }
-      if (tg.contentSafeAreaInset && typeof tg.contentSafeAreaInset.top === "number") {
-        root.style.setProperty("--tg-content-safe-area-inset-top", `${tg.contentSafeAreaInset.top}px`);
+      if (csaTop > 0) {
+        root.style.setProperty("--tg-content-safe-area-inset-top", `${csaTop}px`);
+      } else if (isFs) {
+        root.style.setProperty("--tg-content-safe-area-inset-top", "44px");
+      } else {
+        root.style.removeProperty("--tg-content-safe-area-inset-top");
       }
     } catch (_) {
       // Ignore on clients without safeAreaInset

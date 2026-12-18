@@ -421,6 +421,94 @@ img {
   height: 14px;
 }
 
+.header-space-name {
+  display: none;
+}
+
+/* Fullscreen Telegram Mobile Header: Centered Brand between Native Pills + Soft Control Row */
+body.tg-fullscreen .app-header {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) 16px 10px;
+  background: linear-gradient(
+    180deg,
+    var(--bg-page) 0%,
+    var(--bg-page) 86%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-bottom: none;
+}
+
+body.tg-fullscreen .brand-lockup {
+  height: var(--tg-content-safe-area-inset-top, 44px);
+  min-height: 36px;
+  justify-content: center;
+  margin: 0 auto;
+  max-width: calc(100% - 198px);
+  gap: 6px;
+}
+
+body.tg-fullscreen .brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  box-shadow: 0 3px 10px var(--accent-ring);
+}
+
+body.tg-fullscreen .brand-mark svg {
+  width: 13px;
+  height: 13px;
+}
+
+body.tg-fullscreen .brand-title {
+  font-size: 17px;
+  line-height: 1;
+}
+
+body.tg-fullscreen .header-actions {
+  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+body.tg-fullscreen .header-space-btn {
+  max-width: calc(100% - 50px);
+  height: 38px;
+  padding: 3px 11px 3px 4px;
+  gap: 7px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(100, 70, 90, 0.06);
+}
+
+body.tg-fullscreen .header-space-name {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 175px;
+}
+
+body.tg-fullscreen .icon-circle-btn {
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(100, 70, 90, 0.06);
+}
+
+body.tg-fullscreen .main-content {
+  padding-top: 8px;
+}
+
+body.tg-fullscreen .app-header.hidden + .main-content {
+  padding-top: calc(
+    14px + var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) +
+      var(--tg-content-safe-area-inset-top, 44px)
+  );
+}
+
 .avatar-pair-sm {
   display: flex;
   align-items: center;
