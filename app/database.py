@@ -213,14 +213,30 @@ async def _run_safe_migrations(conn) -> None:
             "  p.xp, "
             "  p.total_xp, "
             "  CASE "
-            "    WHEN p.level <= 2 THEN 'baby' "
-            "    WHEN p.level <= 5 THEN 'teen' "
+            "    WHEN p.level < 5 THEN 'baby' "
+            "    WHEN p.level < 10 THEN 'teen' "
             "    ELSE 'adult' "
             "  END "
             "FROM pets p "
             "WHERE NOT EXISTS ( "
             "  SELECT 1 FROM pet_species_progress psp WHERE psp.pet_id = p.id "
             ")"
+        )
+    )
+
+    # 11. Enforce updated growth stage thresholds (teen >= 5, adult >= 10) on persisted display_stage
+    await conn.execute(
+        text(
+            "UPDATE pet_species_progress "
+            "SET display_stage = 'baby' "
+            "WHERE level < 5 AND display_stage <> 'baby'"
+        )
+    )
+    await conn.execute(
+        text(
+            "UPDATE pet_species_progress "
+            "SET display_stage = 'teen' "
+            "WHERE level >= 5 AND level < 10 AND display_stage = 'adult'"
         )
     )
 

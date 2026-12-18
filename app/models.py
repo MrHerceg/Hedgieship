@@ -394,3 +394,113 @@ class SpaceTag(Base):
     name: Mapped[str] = mapped_column(String(48), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
+
+class QuestProgressEvent(Base):
+    """Anti-farm deduplicated action log for daily/weekly quests."""
+
+    __tablename__ = "quest_progress_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "couple_id",
+            "event_type",
+            "period_key",
+            "entity_id",
+            name="uq_quest_event_dedup",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    event_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    period_key: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class QuestClaim(Base):
+    """Persisted manual reward claims for daily, weekly, and streak milestone quests."""
+
+    __tablename__ = "quest_claims"
+    __table_args__ = (
+        UniqueConstraint("couple_id", "quest_key", "period_key", name="uq_quest_claim"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    quest_key: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    period_key: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
+    claimed_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    xp_awarded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    species_awarded: Mapped[str] = mapped_column(String(16), default="hedgehog", nullable=False)
+    freeze_awarded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class Match3UserProgress(Base):
+    """Per-user looping 60-level Match-3 progress within a space."""
+
+    __tablename__ = "match3_user_progress"
+    __table_args__ = (UniqueConstraint("couple_id", "user_id", name="uq_match3_couple_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    current_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1..60
+    cycle: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1, 2, ...
+    total_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    best_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Match3DailyPlay(Base):
+    """Daily Match-3 completion counts per user inside a space for XP cap & Duet Bonus."""
+
+    __tablename__ = "match3_daily_plays"
+    __table_args__ = (
+        UniqueConstraint("couple_id", "user_id", "play_date", name="uq_match3_daily_play"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    play_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    levels_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    xp_awarded_levels: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Match3DailyDuet(Base):
+    """Tracks whether the +15 XP Match-3 Duet Bonus was awarded for a space on a given day."""
+
+    __tablename__ = "match3_daily_duets"
+    __table_args__ = (UniqueConstraint("couple_id", "play_date", name="uq_match3_daily_duet"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    play_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    bonus_awarded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    awarded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+

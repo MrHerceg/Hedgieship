@@ -16,6 +16,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import DailyMood, User
 from app.services.couple_service import get_space_members
+from app.services.quests_logic import evaluate_quests_state
 
 router = APIRouter(prefix="/mood", tags=["mood"])
 
@@ -105,12 +106,14 @@ async def set_today_mood(
     my_mood = mood_map.get(current_user.id)
     partner_mood = mood_map.get(partner.id) if partner else None
 
+    quests_summary = (await evaluate_quests_state(db, couple, current_user, members=members))["summary"]
     return {
         "moods": {
             "my_mood": my_mood.mood if my_mood else body.mood,
             "my_note": my_mood.note if my_mood else cleaned_note,
             "partner_mood": partner_mood.mood if partner_mood else None,
             "partner_note": partner_mood.note if partner_mood else None,
-        }
+        },
+        "quests_summary": quests_summary,
     }
 

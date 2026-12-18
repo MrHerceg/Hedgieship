@@ -15,6 +15,12 @@ from app.database import get_db
 from app.models import CravingItem, ShoppingItem, TodoItem, User
 from app.services.couple_service import get_space_members
 from app.services.notifier import notify_partner_list_addition
+from app.services.quests_logic import (
+    evaluate_quests_state,
+    record_craving_fulfilled_event,
+    record_shopping_bought_event,
+    record_todo_completed_event,
+)
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/home", tags=["home"])
@@ -237,18 +243,24 @@ async def update_shopping_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Элемент не найден")
 
+    was_bought = bool(item.is_bought)
     if body.title is not None and body.title.strip():
         item.title = body.title.strip()[:160]
     if body.category is not None and body.category.strip():
         item.category = body.category.strip()[:48]
     if body.is_bought is not None:
         item.is_bought = body.is_bought
+        if body.is_bought and not was_bought:
+            await record_shopping_bought_event(db, couple.id, current_user.id, item.id)
     if body.tags is not None:
         cleaned_tags = await register_space_tags(db, couple.id, "shopping", body.tags)
         item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)
+    quests_summary = None
+    if body.is_bought and not was_bought:
+        quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
     return {
         "item": {
             "id": item.id,
@@ -256,7 +268,8 @@ async def update_shopping_item(
             "category": item.category,
             "tags": parse_tags_json(item.tags_json),
             "is_bought": item.is_bought,
-        }
+        },
+        "quests_summary": quests_summary,
     }
 
 
@@ -371,10 +384,13 @@ async def update_todo_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
 
+    was_done = bool(item.is_done)
     if body.title is not None and body.title.strip():
         item.title = body.title.strip()[:200]
     if body.is_done is not None:
         item.is_done = body.is_done
+        if body.is_done and not was_done:
+            await record_todo_completed_event(db, couple.id, current_user.id, item.id)
     if body.clear_assignee:
         item.assigned_to_user_id = None
     elif body.assigned_to_user_id is not None:
@@ -390,6 +406,9 @@ async def update_todo_item(
 
     await db.commit()
     await db.refresh(item)
+    quests_summary = None
+    if body.is_done and not was_done:
+        quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
     return {
         "item": {
             "id": item.id,
@@ -397,7 +416,8 @@ async def update_todo_item(
             "is_done": item.is_done,
             "priority": item.priority,
             "tags": parse_tags_json(item.tags_json),
-        }
+        },
+        "quests_summary": quests_summary,
     }
 
 
@@ -488,24 +508,31 @@ async def update_craving_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Желание не найдено")
 
+    was_fulfilled = bool(item.is_fulfilled)
     if body.title is not None and body.title.strip():
         item.title = body.title.strip()[:200]
     if body.is_fulfilled is not None:
         item.is_fulfilled = body.is_fulfilled
         item.fulfilled_by_user_id = current_user.id if body.is_fulfilled else None
+        if body.is_fulfilled and not was_fulfilled:
+            await record_craving_fulfilled_event(db, couple.id, current_user.id, item.id)
     if body.tags is not None:
         cleaned_tags = await register_space_tags(db, couple.id, "cravings", body.tags)
         item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)
+    quests_summary = None
+    if body.is_fulfilled and not was_fulfilled:
+        quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
     return {
         "item": {
             "id": item.id,
             "title": item.title,
             "is_fulfilled": item.is_fulfilled,
             "tags": parse_tags_json(item.tags_json),
-        }
+        },
+        "quests_summary": quests_summary,
     }
 
 

@@ -30,6 +30,7 @@ from app.services.place_reminders import (
     is_surprise_hidden_for,
     parse_place_event_datetime,
 )
+from app.services.quests_logic import evaluate_quests_state, record_place_visited_event
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/places", tags=["places"])
@@ -565,9 +566,12 @@ async def update_place(
     if body.surprise_revealed is not None and item.created_by_user_id == current_user.id:
         item.surprise_revealed = bool(body.surprise_revealed)
 
+    was_visited = bool(item.is_visited)
     if body.is_visited is not None:
         item.is_visited = body.is_visited
         item.visited_at = datetime.utcnow() if body.is_visited else None
+        if body.is_visited and not was_visited:
+            await record_place_visited_event(db, couple.id, current_user.id, item.id)
 
     if body.remind_day_before is not None:
         item.remind_day_before = body.remind_day_before
@@ -595,7 +599,14 @@ async def update_place(
             couple_id=couple.id,
         )
 
-    return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}
+    quests_summary = None
+    if body.is_visited and not was_visited:
+        quests_summary = (await evaluate_quests_state(db, couple, current_user, members=members))["summary"]
+
+    return {
+        "item": _strip_sort(serialize_place(item, couple, current_user, users_by_id)),
+        "quests_summary": quests_summary,
+    }
 
 
 @router.post("/{item_id}/reveal")

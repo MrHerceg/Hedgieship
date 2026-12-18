@@ -24,6 +24,7 @@ from app.services.checkin_logic import (
 )
 from app.services.couple_service import get_space_members
 from app.services.notifier import format_space_notification, send_telegram_message
+from app.services.quests_logic import evaluate_quests_state
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
 
@@ -103,5 +104,8 @@ async def submit_current_week_checkin(
                 couple_id=couple.id,
             )
 
+    overview["quests_summary"] = (
+        await evaluate_quests_state(db, couple, current_user, members=members)
+    )["summary"]
     return overview
 

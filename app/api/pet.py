@@ -30,6 +30,7 @@ from app.services.pet_logic import (
     process_pet_tap,
     serialize_pet_state,
 )
+from app.services.quests_logic import evaluate_quests_state
 
 router = APIRouter(prefix="/pet", tags=["pet"])
 
@@ -145,6 +146,9 @@ async def tap_pet(
                 format_space_notification(couple.name, couple.space_type, msg),
                 couple_id=couple.id,
             )
+
+    if result["both_completed_now"]:
+        result["quests_summary"] = (await evaluate_quests_state(db, couple, current_user))["summary"]
 
     return result
 

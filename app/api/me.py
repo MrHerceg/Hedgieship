@@ -27,8 +27,10 @@ from app.database import async_session_factory, get_db
 from app.models import CoupleMember, DailyMood, ImportantDate, PlaceItem, User
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
+from app.services.match3_logic import build_match3_summary
 from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import serialize_pet_state
+from app.services.quests_logic import evaluate_quests_state
 from app.services.tag_service import get_space_tags_map
 
 router = APIRouter(tags=["me"])
@@ -95,6 +97,8 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
             "upcoming_dates": [],
             "upcoming_places": [],
             "checkin_brief": None,
+            "quests_summary": None,
+            "match3_summary": None,
             "tags_map": {},
             "bot_username": settings.bot_username,
         }
@@ -192,6 +196,15 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
 
     is_friend = getattr(couple, "space_type", "couple") == "friend"
     checkin_brief = None if is_friend else await get_current_week_brief(db, couple, current_user, members=members)
+    quests_full = await evaluate_quests_state(
+        db,
+        couple,
+        current_user,
+        members=members,
+        pet=pet,
+        streak_info=streak_info,
+    )
+    match3_summary = await build_match3_summary(db, couple, current_user, members=members)
     tags_map = await get_space_tags_map(db, couple.id)
 
     return {
@@ -203,6 +216,8 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
         "upcoming_dates": upcoming,
         "upcoming_places": upcoming_places,
         "checkin_brief": checkin_brief,
+        "quests_summary": quests_full["summary"],
+        "match3_summary": match3_summary,
         "tags_map": tags_map,
         "bot_username": settings.bot_username,
     }

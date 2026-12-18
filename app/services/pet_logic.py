@@ -37,11 +37,11 @@ STAGE_META = {
     },
     "teen": {
         "label": "Подросток",
-        "min_level": 3,
+        "min_level": 5,
     },
     "adult": {
         "label": "Взрослый",
-        "min_level": 6,
+        "min_level": 10,
     },
 }
 
@@ -135,17 +135,68 @@ MONTHS_GENITIVE_RU = {
 
 
 def xp_for_next_level(level: int) -> int:
-    """XP required to advance from `level` to `level + 1`."""
-    return 40 + max(0, level - 1) * 35
+    """XP required to advance from `level` to `level + 1`.
+
+    Calibrated for ~14 days to Level 10 (Adult, 1890 XP total) with feeding + quests + Match-3:
+    Lv 1->2: 90, 2->3: 120, 3->4: 150, 4->5 (Teen): 180 [540 total],
+    5->6: 210, 6->7: 240, 7->8: 270, 8->9: 300, 9->10 (Adult): 330 [1890 total].
+    """
+    return 90 + max(0, level - 1) * 30
 
 
 def get_growth_stage(level: int) -> tuple[str, str]:
     """Return highest unlocked (stage_key, Russian label) for a pet species' current level."""
-    if level <= 2:
+    if level < 5:
         return "baby", "Малыш"
-    if level <= 5:
+    if level < 10:
         return "teen", "Подросток"
     return "adult", "Взрослый"
+
+
+async def award_active_pet_xp(
+    db: AsyncSession,
+    pet: Pet,
+    xp_amount: int,
+    active_prog: PetSpeciesProgress | None = None,
+) -> dict[str, Any]:
+    """Award XP to the active pet species, handling level-ups, auto-stage-equip, and Pet mirror sync.
+
+    Caller should hold row locks (or call inside a transaction) and commit afterward.
+    """
+    if active_prog is None:
+        active_prog = await get_or_create_species_progress(db, pet, pet.species, for_update=True)
+
+    xp_gain = max(0, int(xp_amount))
+    previous_max_stage, _ = get_growth_stage(active_prog.level)
+    leveled_up = False
+
+    if xp_gain > 0:
+        active_prog.xp += xp_gain
+        active_prog.total_xp += xp_gain
+        while active_prog.xp >= xp_for_next_level(active_prog.level):
+            active_prog.xp -= xp_for_next_level(active_prog.level)
+            active_prog.level += 1
+            leveled_up = True
+
+    new_max_stage, new_stage_label = get_growth_stage(active_prog.level)
+    evolved = new_max_stage != previous_max_stage
+    if evolved:
+        active_prog.display_stage = new_max_stage
+
+    pet.level = active_prog.level
+    pet.xp = active_prog.xp
+    pet.total_xp = active_prog.total_xp
+
+    return {
+        "xp_gained": xp_gain,
+        "leveled_up": leveled_up,
+        "evolved": evolved,
+        "new_level": active_prog.level,
+        "new_stage": new_max_stage,
+        "new_stage_label": new_stage_label,
+        "species": active_prog.species,
+        "species_label": SPECIES_META.get(active_prog.species, SPECIES_META["hedgehog"])["label"],
+    }
 
 
 def get_unlocked_stages(level: int) -> list[str]:
@@ -583,24 +634,10 @@ async def process_pet_tap(
             both_completed_now = True
             await db.flush()
 
-    if xp_gained > 0:
-        active_prog.xp += xp_gained
-        active_prog.total_xp += xp_gained
-        while active_prog.xp >= xp_for_next_level(active_prog.level):
-            active_prog.xp -= xp_for_next_level(active_prog.level)
-            active_prog.level += 1
-            leveled_up = True
-
-    new_max_stage, new_stage_label = get_growth_stage(active_prog.level)
-    evolved = new_max_stage != previous_max_stage
-    # Auto-equip newly unlocked growth stage upon evolution (user can switch back in Образ anytime)
-    if evolved:
-        active_prog.display_stage = new_max_stage
-
-    # Keep mirror columns on Pet synchronized with active species
-    pet.level = active_prog.level
-    pet.xp = active_prog.xp
-    pet.total_xp = active_prog.total_xp
+    xp_result = await award_active_pet_xp(db, pet, xp_gained, active_prog=active_prog)
+    leveled_up = xp_result["leveled_up"]
+    evolved = xp_result["evolved"]
+    new_stage_label = xp_result["new_stage_label"]
 
     await recalculate_pet_streak(db, pet, today)
 
