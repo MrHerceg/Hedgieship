@@ -16,26 +16,94 @@
     return headers;
   }
 
+  const RETRYABLE_METHODS = new Set(["GET", "PATCH", "PUT", "DELETE"]);
+  const RETRYABLE_POST_RE =
+    /^\/(couple\/switch|mood|checkins\/current|tags|.*\/upload-image|wishlist\/\d+\/reserve|places\/\d+\/reveal|home\/shopping\/clear-bought|home\/cravings\/clear-fulfilled)(\?|$)/;
+
+  function isIdempotentRequest(method, path) {
+    if (RETRYABLE_METHODS.has(method)) return true;
+    return method === "POST" && RETRYABLE_POST_RE.test(path);
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   async function request(method, path, body) {
-    const opts = {
-      method,
-      headers: getAuthHeaders(),
-    };
-    if (body !== undefined) {
-      opts.body = JSON.stringify(body);
+    const isUpload = path.includes("/upload-image");
+    const timeoutMs = isUpload ? 45000 : 15000;
+    const idempotent = isIdempotentRequest(method, path);
+    const maxRetries = idempotent ? 2 : 1;
+    const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+      const startedAt = Date.now();
+
+      try {
+        const opts = {
+          method,
+          headers: getAuthHeaders(),
+          credentials: "same-origin",
+        };
+        if (serializedBody !== undefined) {
+          opts.body = serializedBody;
+        }
+        if (controller) {
+          opts.signal = controller.signal;
+        }
+
+        const resp = await fetch(`/api${path}`, opts);
+        if (timer) clearTimeout(timer);
+
+        // Retry transient proxy/gateway blips on idempotent calls
+        if (idempotent && (resp.status === 502 || resp.status === 503 || resp.status === 504) && attempt < maxRetries) {
+          await delay(240 * (attempt + 1));
+          continue;
+        }
+
+        let data = null;
+        try {
+          data = await resp.json();
+        } catch (_) {
+          data = null;
+        }
+
+        if (!resp.ok) {
+          if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
+            throw new Error("Сервер временно недоступен — попробуйте ещё раз");
+          }
+          const detail = (data && data.detail) || `Ошибка сервера (${resp.status})`;
+          throw new Error(detail);
+        }
+        return data;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+
+        const isAbort = err && err.name === "AbortError";
+        const isNetworkDrop = err && (err.name === "TypeError" || /load failed|failed to fetch|network/i.test(String(err.message || "")));
+        const elapsed = Date.now() - startedAt;
+
+        // Automatically recover from iOS WKWebView dropped idle keep-alive sockets ("TypeError: Load failed")
+        if (isNetworkDrop && attempt < maxRetries && (idempotent || elapsed < 1200)) {
+          await delay(220 * (attempt + 1));
+          continue;
+        }
+        if (isAbort && idempotent && attempt < maxRetries) {
+          await delay(260);
+          continue;
+        }
+
+        if (isAbort) {
+          throw new Error("Сервер отвечает слишком долго — попробуйте ещё раз");
+        }
+        if (isNetworkDrop) {
+          throw new Error("Пропала связь с сервером — попробуйте ещё раз");
+        }
+        throw err;
+      }
     }
-    const resp = await fetch(`/api${path}`, opts);
-    let data = null;
-    try {
-      data = await resp.json();
-    } catch (_) {
-      data = null;
-    }
-    if (!resp.ok) {
-      const detail = (data && data.detail) || `Ошибка сервера (${resp.status})`;
-      throw new Error(detail);
-    }
-    return data;
   }
 
   window.HedgeAPI = {

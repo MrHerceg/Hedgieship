@@ -1271,10 +1271,10 @@ body.tg-fullscreen .app-header.hidden + .main-content {
 .pet-shadow-oval {
   position: absolute;
   bottom: 8px;
-  width: 112px;
-  height: 18px;
+  width: 118px;
+  height: 19px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(138, 98, 120, 0.20) 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, rgba(110, 74, 96, 0.24) 0%, transparent 72%);
   transition: transform 0.16s ease;
 }
 
@@ -1293,7 +1293,6 @@ body.tg-fullscreen .app-header.hidden + .main-content {
   width: 100%;
   height: 100%;
   transform-origin: center bottom;
-  will-change: transform;
 }
 
 .pet-tap-rig.tapped {
@@ -1307,7 +1306,6 @@ body.tg-fullscreen .app-header.hidden + .main-content {
   height: 100%;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 8px 16px rgba(128, 86, 108, 0.14));
 }
 
 .pet-blink-layer {
@@ -1320,7 +1318,6 @@ body.tg-fullscreen .app-header.hidden + .main-content {
   pointer-events: none;
   opacity: 0;
   animation: petBlink 4.8s ease-in-out infinite;
-  will-change: opacity;
 }
 
 @keyframes petBreathe {
@@ -5098,6 +5095,7 @@ input[type="time"].field-input {
   z-index: 1;
   pointer-events: none;
   overflow: hidden;
+  contain: layout style paint;
 }
 
 /* --- 1 & 2. Cozy Room & Cafe Window: Billowing sheer tulle + moving sunlight --- */
@@ -5111,7 +5109,6 @@ input[type="time"].field-input {
     rgba(255, 248, 236, 0.04) 100%
   );
   border-radius: 0 0 42% 38% / 0 0 26% 18%;
-  will-change: transform, opacity;
   animation: curtainBillow var(--dur, 5.4s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5156,7 +5153,6 @@ input[type="time"].field-input {
     rgba(255, 238, 184, 0.22) 55%,
     rgba(255, 236, 178, 0) 100%
   );
-  will-change: transform, opacity;
   animation: sunbeamSweep var(--dur, 8.5s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5171,7 +5167,6 @@ input[type="time"].field-input {
   height: var(--sz, 5px);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 250, 214, 0.95) 0%, rgba(255, 235, 168, 0) 72%);
-  will-change: transform, opacity;
   animation: sunMoteFloat var(--dur, 7s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5187,7 +5182,6 @@ input[type="time"].field-input {
   position: absolute;
   bottom: -2px;
   transform-origin: bottom center;
-  will-change: transform;
   animation: grassSway var(--dur, 3.6s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5201,7 +5195,6 @@ input[type="time"].field-input {
   height: 2px;
   border-radius: 999px;
   background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.62) 48%, transparent 100%);
-  will-change: transform, opacity;
   animation: breezeSweep var(--dur, 6.4s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5218,8 +5211,6 @@ input[type="time"].field-input {
   height: var(--h, 5px);
   border-radius: 70% 30% 70% 30%;
   background: var(--col, rgba(255, 255, 255, 0.88));
-  box-shadow: 0 1px 4px rgba(120, 95, 110, 0.14);
-  will-change: transform, opacity;
   animation: meadowPetalDrift var(--dur, 7.6s) linear var(--delay, 0s) infinite;
 }
 
@@ -5245,7 +5236,6 @@ input[type="time"].field-input {
     rgba(255, 226, 138, 0.72) 34%,
     rgba(255, 198, 108, 0) 74%
   );
-  will-change: transform, opacity;
   animation: bulbTwinkle var(--dur, 2.8s) ease-in-out var(--delay, 0s) infinite;
 }
 
@@ -5275,8 +5265,6 @@ input[type="time"].field-input {
   height: var(--h, 5px);
   border-radius: 75% 25% 75% 25%;
   background: var(--col, rgba(164, 206, 152, 0.92));
-  box-shadow: 0 1px 3px rgba(52, 40, 56, 0.16);
-  will-change: transform, opacity;
   animation: terraceLeafFall var(--dur, 6.8s) ease-in-out var(--delay, 0s) infinite;
 }
 

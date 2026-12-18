@@ -150,7 +150,59 @@
     pendingTaps: 0,
     tapFlushTimer: null,
     isFlushingTaps: false,
+
+    // Render memoization & network guards
+    headerSig: "",
+    lastSpacesFetchedAt: 0,
+    switchingSpace: false,
   };
+
+  const preloadedImageUrls = new Set();
+  const preloadedImageRefs = [];
+
+  function preloadImageUrl(url) {
+    if (!url || preloadedImageUrls.has(url)) return;
+    preloadedImageUrls.add(url);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    // Keep bounded references in memory so mobile WebKit keeps decoded bitmaps warm
+    preloadedImageRefs.push(img);
+    if (preloadedImageRefs.length > 40) {
+      preloadedImageRefs.shift();
+    }
+  }
+
+  function preloadSpaceAvatars(spaces, couple, pet) {
+    if (couple) {
+      if (couple.me && couple.me.avatar_url) preloadImageUrl(couple.me.avatar_url);
+      if (couple.partner && couple.partner.avatar_url) preloadImageUrl(couple.partner.avatar_url);
+    }
+    if (Array.isArray(spaces)) {
+      spaces.forEach((sp) => {
+        if (sp && sp.me && sp.me.avatar_url) preloadImageUrl(sp.me.avatar_url);
+        if (sp && sp.partner && sp.partner.avatar_url) preloadImageUrl(sp.partner.avatar_url);
+      });
+    }
+    if (pet) {
+      if (pet.image_url) {
+        preloadImageUrl(pet.image_url);
+        const blinkUrl = getPetBlinkUrl(pet.image_url);
+        if (blinkUrl) preloadImageUrl(blinkUrl);
+      }
+      if (pet.scene_image_url) preloadImageUrl(pet.scene_image_url);
+    }
+  }
+
+  function syncActiveSpacePetInState(pet) {
+    if (!pet || !state.couple || !Array.isArray(state.spaces)) return;
+    const active = state.spaces.find((s) => s.id === state.couple.id);
+    if (!active) return;
+    active.pet_name = pet.name;
+    active.pet_species = pet.species;
+    active.pet_image_url = pet.image_url;
+    if (typeof pet.streak_days === "number") active.streak_days = pet.streak_days;
+  }
 
   const els = {
     header: document.getElementById("app-header"),
@@ -248,7 +300,7 @@
     if (user.avatar_url) {
       return `
         <span class="avatar-circle ${extraClass}">
-          <img src="${esc(user.avatar_url)}" alt="${esc(user.display_name)}" loading="lazy"
+          <img src="${esc(user.avatar_url)}" alt="${esc(user.display_name)}"
                onerror="this.parentElement.textContent='${esc(user.initials)}'" />
         </span>`;
     }
@@ -467,39 +519,63 @@
     return "";
   }
 
+  function applyBootstrapData(data) {
+    if (data.user) state.user = data.user;
+    state.couple = data.couple || null;
+    if (Array.isArray(data.spaces)) {
+      state.spaces = data.spaces;
+      state.lastSpacesFetchedAt = Date.now();
+    }
+    state.pet = data.pet || null;
+    state.moods = data.moods || null;
+    state.upcomingDates = data.upcoming_dates || [];
+    state.upcomingPlaces = data.upcoming_places || [];
+    state.checkinBrief = data.checkin_brief || null;
+    if (data.tags_map) state.tagsMap = data.tags_map;
+    if (data.bot_username) state.botUsername = data.bot_username;
+    state.dataSig.us = computeUsDataSig(data);
+
+    preloadSpaceAvatars(state.spaces, state.couple, state.pet);
+
+    const activeTheme =
+      (state.couple && state.couple.theme) || (state.user && state.user.theme) || "pearl_rose";
+    applyTheme(activeTheme);
+
+    if (state.couple && state.couple.space_type === "friend") {
+      if (state.activeTab === "checkins") state.activeTab = "us";
+      if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
+      if (state.wishCategory === "dreams") state.wishCategory = "gifts";
+    }
+  }
+
   async function switchToSpace(coupleId) {
     if (!coupleId || (state.couple && state.couple.id === coupleId)) {
       dismissSheetAnimated();
       return;
     }
+    if (state.switchingSpace) return;
+    state.switchingSpace = true;
     haptic("select");
     try {
       const res = await API.switchSpace(coupleId);
       clearSpaceCaches();
-      state.couple = res.couple;
-      state.pet = res.pet;
-      state.spaces = res.spaces || state.spaces;
-      if (state.couple && state.couple.theme) {
-        applyTheme(state.couple.theme);
-      }
-      if (state.couple && state.couple.space_type === "friend") {
-        if (state.activeTab === "checkins") state.activeTab = "us";
-        if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
-        if (state.wishCategory === "dreams") state.wishCategory = "gifts";
-      }
+      applyBootstrapData(res);
       closeSheet();
       updateHeader();
-      await loadBootstrap();
+      renderActiveTab();
       if (state.activeTab === "home") await loadHomeData();
       else if (state.activeTab === "places") await loadPlacesData();
       else if (state.activeTab === "checkins") await loadCheckinsData();
       else if (state.activeTab === "wishlist") await loadWishlistData();
       else if (state.activeTab === "dates") await loadDatesData();
+      if (state.couple) prefetchTabDataQuietly(state.couple.id);
       haptic("notify", "success");
       showToast(`Пространство: ${res.couple.name}`);
     } catch (err) {
       haptic("notify", "error");
       showToast(err.message);
+    } finally {
+      state.switchingSpace = false;
     }
   }
 
@@ -1315,34 +1391,49 @@
     if (!state.couple) {
       els.header.classList.add("hidden");
       els.bottomNav.classList.add("hidden");
+      state.headerSig = "";
       return;
     }
     els.header.classList.remove("hidden");
     els.bottomNav.classList.remove("hidden");
     const count = state.spaces ? state.spaces.length : 1;
-    els.headerAvatars.setAttribute(
-      "aria-label",
-      `Переключить пространство (${state.couple.name})`
-    );
-    els.headerAvatars.innerHTML = `
-      <span class="avatar-pair-sm">
-        ${renderAvatar(state.couple.me)}
-        ${renderAvatar(state.couple.partner, "partner-tint")}
-      </span>
-      <span class="header-space-name">${esc(state.couple.name)}</span>
-      <span class="header-space-meta">
-        ${count > 1 ? `<span class="header-space-count">${count}</span>` : ""}
-        <span class="header-space-chevron">${ICONS.chevronDown}</span>
-      </span>`;
+    const me = state.couple.me;
+    const partner = state.couple.partner;
+    const nextHeaderSig = [
+      state.couple.id,
+      state.couple.name,
+      state.couple.space_type,
+      count,
+      me ? `${me.avatar_url || ""}:${me.initials || ""}` : "",
+      partner ? `${partner.avatar_url || ""}:${partner.initials || ""}` : "",
+    ].join("|");
 
-    // Adapt bottom-nav "Дом" -> "Дела" when active space is a friend space
-    const homeNavBtn = document.querySelector('.bottom-nav .nav-item[data-tab="home"]');
-    if (homeNavBtn) {
-      const isFriend = state.couple.space_type === "friend";
-      const iconEl = homeNavBtn.querySelector(".nav-icon");
-      const lblEl = homeNavBtn.querySelector(".nav-label");
-      if (iconEl) iconEl.innerHTML = isFriend ? ICONS.checklist : ICONS.home;
-      if (lblEl) lblEl.textContent = isFriend ? "Дела" : "Дом";
+    if (nextHeaderSig !== state.headerSig) {
+      state.headerSig = nextHeaderSig;
+      els.headerAvatars.setAttribute(
+        "aria-label",
+        `Переключить пространство (${state.couple.name})`
+      );
+      els.headerAvatars.innerHTML = `
+        <span class="avatar-pair-sm">
+          ${renderAvatar(me)}
+          ${renderAvatar(partner, "partner-tint")}
+        </span>
+        <span class="header-space-name">${esc(state.couple.name)}</span>
+        <span class="header-space-meta">
+          ${count > 1 ? `<span class="header-space-count">${count}</span>` : ""}
+          <span class="header-space-chevron">${ICONS.chevronDown}</span>
+        </span>`;
+
+      // Adapt bottom-nav "Дом" -> "Дела" when active space is a friend space
+      const homeNavBtn = document.querySelector('.bottom-nav .nav-item[data-tab="home"]');
+      if (homeNavBtn) {
+        const isFriend = state.couple.space_type === "friend";
+        const iconEl = homeNavBtn.querySelector(".nav-icon");
+        const lblEl = homeNavBtn.querySelector(".nav-label");
+        if (iconEl) iconEl.innerHTML = isFriend ? ICONS.checklist : ICONS.home;
+        if (lblEl) lblEl.textContent = isFriend ? "Дела" : "Дом";
+      }
     }
   }
 
@@ -1391,27 +1482,7 @@
   async function loadBootstrap(requestedSpaceId) {
     try {
       const data = await API.getMe(requestedSpaceId || null);
-      state.user = data.user;
-      state.couple = data.couple;
-      state.spaces = data.spaces || [];
-      state.pet = data.pet;
-      state.moods = data.moods;
-      state.upcomingDates = data.upcoming_dates || [];
-      state.upcomingPlaces = data.upcoming_places || [];
-      state.checkinBrief = data.checkin_brief || null;
-      if (data.tags_map) state.tagsMap = data.tags_map;
-      state.botUsername = data.bot_username || state.botUsername;
-      state.dataSig.us = computeUsDataSig(data);
-
-      const activeTheme =
-        (state.couple && state.couple.theme) || (state.user && state.user.theme) || "pearl_rose";
-      applyTheme(activeTheme);
-
-      if (state.couple && state.couple.space_type === "friend") {
-        if (state.activeTab === "checkins") state.activeTab = "us";
-        if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
-        if (state.wishCategory === "dreams") state.wishCategory = "gifts";
-      }
+      applyBootstrapData(data);
 
       updateHeader();
       if (!state.couple) {
@@ -1432,37 +1503,61 @@
     }
   }
 
+  let prefetchToken = 0;
+
   async function prefetchTabDataQuietly(expectedCoupleId) {
     if (!expectedCoupleId) return;
-    const isStale = () => !state.couple || state.couple.id !== expectedCoupleId;
-    try {
-      const [homeRes, placesRes, wishRes, datesRes] = await Promise.allSettled([
-        state.homeData ? Promise.resolve(state.homeData) : API.getHome(),
-        state.placesData ? Promise.resolve(state.placesData) : API.getPlaces(),
-        state.wishlistData ? Promise.resolve(state.wishlistData) : API.getWishlist(),
-        Array.isArray(state.datesData) ? Promise.resolve({ dates: state.datesData }) : API.getDates(),
-      ]);
-      if (isStale()) return;
+    const myToken = ++prefetchToken;
+    const isStale = () => myToken !== prefetchToken || !state.couple || state.couple.id !== expectedCoupleId;
 
-      if (homeRes.status === "fulfilled" && homeRes.value && !state.homeData) {
-        state.homeData = homeRes.value;
-        state.dataSig.home = JSON.stringify(homeRes.value);
+    // Give first paint & interactive taps full priority over background warm-up
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (isStale()) return;
+
+    const tasks = [
+      async () => {
+        if (state.homeData) return;
+        const fresh = await API.getHome();
+        if (!isStale() && fresh && !state.homeData) {
+          state.homeData = fresh;
+          state.dataSig.home = JSON.stringify(fresh);
+        }
+      },
+      async () => {
+        if (state.placesData) return;
+        const fresh = await API.getPlaces();
+        if (!isStale() && fresh && !state.placesData) {
+          state.placesData = fresh;
+          state.dataSig.places = JSON.stringify(fresh);
+        }
+      },
+      async () => {
+        if (state.wishlistData) return;
+        const fresh = await API.getWishlist();
+        if (!isStale() && fresh && !state.wishlistData) {
+          state.wishlistData = fresh;
+          state.dataSig.wishlist = JSON.stringify(fresh);
+        }
+      },
+      async () => {
+        if (Array.isArray(state.datesData)) return;
+        const res = await API.getDates();
+        if (!isStale() && res && !Array.isArray(state.datesData)) {
+          const dates = res.dates || [];
+          state.datesData = dates;
+          state.dataSig.dates = JSON.stringify(dates);
+        }
+      },
+    ];
+
+    // Fetch sequentially (1 at a time) so the VPS MySQL pool always stays free for instant user taps
+    for (const runTask of tasks) {
+      if (isStale()) return;
+      try {
+        await runTask();
+      } catch (_) {
+        // Background warm-up is best-effort
       }
-      if (placesRes.status === "fulfilled" && placesRes.value && !state.placesData) {
-        state.placesData = placesRes.value;
-        state.dataSig.places = JSON.stringify(placesRes.value);
-      }
-      if (wishRes.status === "fulfilled" && wishRes.value && !state.wishlistData) {
-        state.wishlistData = wishRes.value;
-        state.dataSig.wishlist = JSON.stringify(wishRes.value);
-      }
-      if (datesRes.status === "fulfilled" && datesRes.value && !Array.isArray(state.datesData)) {
-        const dates = datesRes.value.dates || [];
-        state.datesData = dates;
-        state.dataSig.dates = JSON.stringify(dates);
-      }
-    } catch (_) {
-      // Background warm-up is best-effort
     }
   }
 
@@ -1471,12 +1566,13 @@
       const data = await API.getMe();
       const prevSig = state.dataSig.us;
       const nextSig = computeUsDataSig(data);
-      const prevSpacesSig = JSON.stringify(state.spaces || []);
-      const nextSpacesSig = JSON.stringify(data.spaces || state.spaces || []);
 
       state.user = data.user;
       state.couple = data.couple;
-      state.spaces = data.spaces || state.spaces;
+      if (Array.isArray(data.spaces)) {
+        state.spaces = data.spaces;
+        state.lastSpacesFetchedAt = Date.now();
+      }
       // Preserve optimistic taps if user is actively tapping right now
       if (state.pendingTaps === 0 && !state.isFlushingTaps) {
         state.pet = data.pet;
@@ -1488,12 +1584,12 @@
       if (data.tags_map) state.tagsMap = data.tags_map;
       state.dataSig.us = nextSig;
 
+      preloadSpaceAvatars(state.spaces, state.couple, state.pet);
+
       if (state.couple && state.couple.theme) {
         applyTheme(state.couple.theme);
       }
-      if (prevSpacesSig !== nextSpacesSig) {
-        updateHeader();
-      }
+      updateHeader();
       if (
         state.activeTab === "us" &&
         state.couple &&
@@ -1675,13 +1771,13 @@
           space_type: state.onboardingSpaceType || "couple",
           pet_species: "hedgehog",
         });
-        state.couple = res.couple;
-        state.pet = res.pet;
-        state.spaces = res.spaces || [];
+        clearSpaceCaches();
+        applyBootstrapData(res);
         haptic("notify", "success");
         showToast("Пространство создано! Отправьте код приглашения", true);
         updateHeader();
-        await loadBootstrap();
+        renderActiveTab();
+        if (state.couple) prefetchTabDataQuietly(state.couple.id);
       } catch (err) {
         showToast(err.message);
         createBtn.disabled = false;
@@ -1692,20 +1788,23 @@
     joinForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const input = document.getElementById("join-code-input");
+      const submitBtn = joinForm.querySelector('button[type="submit"]');
       const code = (input.value || "").trim();
-      if (!code) return;
+      if (!code || (submitBtn && submitBtn.disabled)) return;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const res = await API.joinCouple(code);
-        state.couple = res.couple;
-        state.pet = res.pet;
-        state.spaces = res.spaces || [];
+        clearSpaceCaches();
+        applyBootstrapData(res);
         haptic("notify", "success");
         showToast("Вы присоединились к пространству!", true);
         updateHeader();
-        await loadBootstrap();
+        renderActiveTab();
+        if (state.couple) prefetchTabDataQuietly(state.couple.id);
       } catch (err) {
         haptic("notify", "error");
         showToast(err.message);
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -2645,8 +2744,10 @@
                 try {
                   const res = await API.updatePet({ species: sp });
                   state.pet = res.pet;
+                  syncActiveSpacePetInState(res.pet);
+                  preloadSpaceAvatars(null, null, res.pet);
                   renderStudioBody();
-                  renderUsView();
+                  if (state.activeTab === "us") renderUsView();
                   haptic("notify", "success");
                   showToast(`Питомец: ${res.pet.species_label}`, true);
                 } catch (err) {
@@ -2690,17 +2791,20 @@
             const noneBtn = body.querySelector("#btn-scene-none");
             if (noneBtn) {
               noneBtn.addEventListener("click", async () => {
-                if (state.pet.scene === "none") return;
+                if (state.pet.scene === "none" || noneBtn.disabled) return;
                 haptic("select");
+                noneBtn.disabled = true;
                 try {
                   const res = await API.updatePet({ scene: "none" });
                   state.pet = res.pet;
+                  syncActiveSpacePetInState(res.pet);
                   renderStudioBody();
-                  renderUsView();
+                  if (state.activeTab === "us") renderUsView();
                   haptic("notify", "success");
                   showToast("Установлен стандартный фон");
                 } catch (err) {
                   showToast(err.message);
+                  noneBtn.disabled = false;
                 }
               });
             }
@@ -2728,16 +2832,29 @@
 
         panel.querySelector("#pet-rename-inline-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
-          const nameVal = panel.querySelector("#pet-name-input").value.trim();
-          if (!nameVal) return;
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          const nameInput = panel.querySelector("#pet-name-input");
+          const nameVal = (nameInput.value || "").trim();
+          if (!nameVal || (submitBtn && submitBtn.disabled)) return;
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Сохраняем...";
+          }
           try {
             const res = await API.updatePet({ name: nameVal });
             state.pet = res.pet;
+            syncActiveSpacePetInState(res.pet);
             haptic("notify", "success");
-            renderUsView();
+            if (state.activeTab === "us") renderUsView();
             showToast(`Имя сохранено: ${res.pet.name}`);
           } catch (err) {
+            haptic("notify", "error");
             showToast(err.message);
+          } finally {
+            if (submitBtn && submitBtn.isConnected) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Сохранить имя";
+            }
           }
         });
 
@@ -2800,9 +2917,11 @@
             try {
               const res = await API.updatePet({ scene: sceneObj.id });
               state.pet = res.pet;
+              syncActiveSpacePetInState(res.pet);
+              preloadSpaceAvatars(null, null, res.pet);
               haptic("notify", "success");
               closeSheet();
-              renderUsView();
+              if (state.activeTab === "us") renderUsView();
               showToast(`Сцена установлена: ${sceneObj.label}`, true);
             } catch (err) {
               showToast(err.message);
@@ -3356,6 +3475,9 @@
         const tagPicker = mountTagPicker(panel, "shopping", []);
         panel.querySelector("#sheet-shop-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.disabled) return;
+          if (submitBtn) submitBtn.disabled = true;
           const fd = new FormData(ev.target);
           try {
             await API.addShopping({
@@ -3369,6 +3491,7 @@
             await loadHomeData();
           } catch (err) {
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
       }
@@ -3414,6 +3537,9 @@
         });
         panel.querySelector("#sheet-todo-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.disabled) return;
+          if (submitBtn) submitBtn.disabled = true;
           const fd = new FormData(ev.target);
           const rawAssignee = fd.get("assigned_to_user_id");
           try {
@@ -3428,6 +3554,7 @@
             await loadHomeData();
           } catch (err) {
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
       }
@@ -3478,6 +3605,9 @@
         const tagPicker = mountTagPicker(panel, "cravings", []);
         panel.querySelector("#sheet-craving-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.disabled) return;
+          if (submitBtn) submitBtn.disabled = true;
           const fd = new FormData(ev.target);
           try {
             await API.addCraving({
@@ -3491,6 +3621,7 @@
             refreshBootstrapQuietly();
           } catch (err) {
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
       }
@@ -3557,8 +3688,8 @@
     }
 
     const mediaInner = item.image_url
-      ? `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" class="place-cover-photo" loading="lazy" />`
-      : `<img src="${esc(item.placeholder_url)}" alt="${esc(item.title)}" class="place-placeholder-art" loading="lazy" />`;
+      ? `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" class="place-cover-photo" loading="lazy" decoding="async" />`
+      : `<img src="${esc(item.placeholder_url)}" alt="${esc(item.title)}" class="place-placeholder-art" loading="lazy" decoding="async" />`;
 
     const mediaTagsHtml =
       !item.is_masked_surprise && Array.isArray(item.tags) && item.tags.length > 0
@@ -5462,9 +5593,9 @@
         <div class="wish-media">
           ${
             w.image_url
-              ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy"
+              ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy" decoding="async"
                       onerror="this.className='wish-placeholder';this.src='${meta.placeholder}';" />`
-              : `<img class="wish-placeholder" src="${meta.placeholder}" alt="${esc(w.title)}" />`
+              : `<img class="wish-placeholder" src="${meta.placeholder}" alt="${esc(w.title)}" decoding="async" />`
           }
           <div class="wish-badge-stack">
             ${
@@ -6285,6 +6416,9 @@
 
         panel.querySelector("#date-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.disabled) return;
+          if (submitBtn) submitBtn.disabled = true;
           const fd = new FormData(ev.target);
           const payload = {
             title: String(fd.get("title") || "").trim(),
@@ -6307,6 +6441,7 @@
             await loadDatesData();
           } catch (err) {
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
       }
@@ -6362,19 +6497,26 @@
         };
         bindListHandlers();
 
-        // Refresh spaces silently so streaks & partners stay fresh
-        API.getSpaces()
-          .then((res) => {
-            if (!res || !Array.isArray(res.spaces)) return;
-            state.spaces = res.spaces;
-            updateHeader();
-            const listWrap = panel.querySelector("#spaces-sheet-list");
-            if (listWrap && listWrap.isConnected) {
-              listWrap.innerHTML = renderSpacesListHtml(state.spaces);
-              bindListHandlers();
-            }
-          })
-          .catch(() => {});
+        // Refresh spaces only when stale (>15s) and NEVER rewrite DOM unless data actually changed (zero avatar flicker!)
+        if (Date.now() - state.lastSpacesFetchedAt > 15000) {
+          const prevSig = JSON.stringify(state.spaces || []);
+          API.getSpaces()
+            .then((res) => {
+              if (!res || !Array.isArray(res.spaces)) return;
+              state.lastSpacesFetchedAt = Date.now();
+              const nextSig = JSON.stringify(res.spaces);
+              if (nextSig === prevSig) return;
+              state.spaces = res.spaces;
+              preloadSpaceAvatars(state.spaces, state.couple, state.pet);
+              updateHeader();
+              const listWrap = panel.querySelector("#spaces-sheet-list");
+              if (listWrap && listWrap.isConnected) {
+                listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+                bindListHandlers();
+              }
+            })
+            .catch(() => {});
+        }
 
         panel.querySelector("#spaces-create-btn").addEventListener("click", () => {
           haptic("select");
@@ -6384,31 +6526,28 @@
         panel.querySelector("#spaces-join-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const input = panel.querySelector("#spaces-join-code");
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
           const code = (input.value || "").trim();
-          if (!code) return;
+          if (!code || (submitBtn && submitBtn.disabled)) return;
+          if (submitBtn) submitBtn.disabled = true;
           try {
             const res = await API.joinCouple(code);
             clearSpaceCaches();
-            state.couple = res.couple;
-            if (state.couple && state.couple.space_type === "friend") {
-              if (state.activeTab === "checkins") state.activeTab = "us";
-              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
-              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
-            }
-            state.pet = res.pet;
-            state.spaces = res.spaces || [];
+            applyBootstrapData(res);
             closeSheet();
             state.activeTab = "us";
             document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
               btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
             });
             updateHeader();
-            await loadBootstrap();
+            renderActiveTab();
+            if (state.couple) prefetchTabDataQuietly(state.couple.id);
             haptic("notify", "success");
             showToast(`Вы присоединились: ${res.couple.name}`, true);
           } catch (err) {
             haptic("notify", "error");
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
       }
@@ -6504,21 +6643,15 @@
               pet_name: petName,
             });
             clearSpaceCaches();
-            state.couple = res.couple;
-            if (state.couple && state.couple.space_type === "friend") {
-              if (state.activeTab === "checkins") state.activeTab = "us";
-              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
-              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
-            }
-            state.pet = res.pet;
-            state.spaces = res.spaces || [];
+            applyBootstrapData(res);
             closeSheet();
             state.activeTab = "us";
             document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
               btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
             });
             updateHeader();
-            await loadBootstrap();
+            renderActiveTab();
+            if (state.couple) prefetchTabDataQuietly(state.couple.id);
             haptic("notify", "success");
             showToast(`Пространство создано! Код: ${res.couple.invite_code}`, true);
           } catch (err) {
@@ -6676,18 +6809,25 @@
         };
         bindSettingsSpaceRows();
 
-        API.getSpaces()
-          .then((res) => {
-            if (!res || !Array.isArray(res.spaces)) return;
-            state.spaces = res.spaces;
-            updateHeader();
-            const listWrap = panel.querySelector("#settings-spaces-list");
-            if (listWrap && listWrap.isConnected) {
-              listWrap.innerHTML = renderSpacesListHtml(state.spaces);
-              bindSettingsSpaceRows();
-            }
-          })
-          .catch(() => {});
+        if (Date.now() - state.lastSpacesFetchedAt > 15000) {
+          const prevSig = JSON.stringify(state.spaces || []);
+          API.getSpaces()
+            .then((res) => {
+              if (!res || !Array.isArray(res.spaces)) return;
+              state.lastSpacesFetchedAt = Date.now();
+              const nextSig = JSON.stringify(res.spaces);
+              if (nextSig === prevSig) return;
+              state.spaces = res.spaces;
+              preloadSpaceAvatars(state.spaces, state.couple, state.pet);
+              updateHeader();
+              const listWrap = panel.querySelector("#settings-spaces-list");
+              if (listWrap && listWrap.isConnected) {
+                listWrap.innerHTML = renderSpacesListHtml(state.spaces);
+                bindSettingsSpaceRows();
+              }
+            })
+            .catch(() => {});
+        }
 
         panel.querySelector("#set-create-space").addEventListener("click", () => {
           haptic("select");
@@ -6708,31 +6848,28 @@
         joinForm.addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const inp = panel.querySelector("#settings-join-code");
+          const submitBtn = joinForm.querySelector('button[type="submit"]');
           const code = (inp.value || "").trim();
-          if (!code) return;
+          if (!code || (submitBtn && submitBtn.disabled)) return;
+          if (submitBtn) submitBtn.disabled = true;
           try {
             const res = await API.joinCouple(code);
             clearSpaceCaches();
-            state.couple = res.couple;
-            if (state.couple && state.couple.space_type === "friend") {
-              if (state.activeTab === "checkins") state.activeTab = "us";
-              if (state.homeSubTab === "shopping") state.homeSubTab = "todos";
-              if (state.wishCategory === "dreams") state.wishCategory = "gifts";
-            }
-            state.pet = res.pet;
-            state.spaces = res.spaces || [];
+            applyBootstrapData(res);
             closeSheet();
             state.activeTab = "us";
             document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
               btn.classList.toggle("active", btn.getAttribute("data-tab") === "us");
             });
             updateHeader();
-            await loadBootstrap();
+            renderActiveTab();
+            if (state.couple) prefetchTabDataQuietly(state.couple.id);
             haptic("notify", "success");
             showToast(`Вы присоединились: ${res.couple.name}`, true);
           } catch (err) {
             haptic("notify", "error");
             showToast(err.message);
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
           }
         });
 
@@ -6752,11 +6889,19 @@
 
         panel.querySelector("#settings-couple-form").addEventListener("submit", async (ev) => {
           ev.preventDefault();
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn && submitBtn.disabled) return;
           const fd = new FormData(ev.target);
+          const cleanName = String(fd.get("name") || "").trim();
+          if (!cleanName) return;
           const startDate = String(fd.get("relationship_start_date") || "").trim();
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Сохраняем...";
+          }
           try {
             const res = await API.updateCouple({
-              name: String(fd.get("name") || "").trim(),
+              name: cleanName,
               space_type: selectedSpaceType,
               relationship_start_date: startDate || null,
               clear_start_date: !startDate,
@@ -6769,10 +6914,14 @@
             }
             if (Array.isArray(res.spaces)) {
               state.spaces = res.spaces;
-              const listWrap = panel.querySelector("#settings-spaces-list");
-              if (listWrap) {
-                listWrap.innerHTML = renderSpacesListHtml(state.spaces);
-                bindSettingsSpaceRows();
+              state.lastSpacesFetchedAt = Date.now();
+              // Update active space card text/badge in-place without recreating avatar <img> nodes
+              const activeRow = panel.querySelector(`#settings-spaces-list [data-switch-space="${res.couple.id}"]`);
+              if (activeRow) {
+                const nameEl = activeRow.querySelector(".space-list-name");
+                if (nameEl) nameEl.textContent = res.couple.name;
+                const oldBadge = activeRow.querySelector(".space-type-badge");
+                if (oldBadge) oldBadge.outerHTML = renderSpaceTypeBadge(res.couple.space_type, true);
               }
             }
             haptic("notify", "success");
@@ -6780,7 +6929,13 @@
             updateHeader();
             renderActiveTab();
           } catch (err) {
+            haptic("notify", "error");
             showToast(err.message);
+          } finally {
+            if (submitBtn && submitBtn.isConnected) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Сохранить профиль пространства";
+            }
           }
         });
 
@@ -6807,16 +6962,17 @@
             panel.querySelectorAll("[data-pick-theme]").forEach((b) => {
               b.classList.toggle("active", b.getAttribute("data-pick-theme") === themeId);
             });
+            // Update active space dot color in-place so avatars never blink
+            if (state.couple) {
+              const dot = panel.querySelector(`#settings-spaces-list [data-switch-space="${state.couple.id}"] .space-theme-dot`);
+              if (dot) dot.style.background = getThemePrimaryColor(themeId);
+            }
             try {
               const res = await API.updateCouple({ theme: themeId });
               if (res && res.couple) state.couple = res.couple;
               if (res && Array.isArray(res.spaces)) {
                 state.spaces = res.spaces;
-                const listWrap = panel.querySelector("#settings-spaces-list");
-                if (listWrap) {
-                  listWrap.innerHTML = renderSpacesListHtml(state.spaces);
-                  bindSettingsSpaceRows();
-                }
+                state.lastSpacesFetchedAt = Date.now();
               }
               const themeObj = THEMES.find((t) => t.id === themeId);
               showToast(`Тема пространства: ${themeObj ? themeObj.label : themeId}`);
