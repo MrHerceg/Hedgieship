@@ -166,7 +166,7 @@ async def update_pet(
         if sp not in VALID_SPECIES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Доступны питомцы: ёжик, медвежонок, котик и собачка",
+                detail="Доступны питомцы: ёжик, медвежонок, котик, собачка и оленёнок",
             )
         if pet.species != sp:
             pet.species = sp
@@ -190,7 +190,7 @@ async def update_pet(
     if species_changed or scene_changed:
         partner = next((m for m in members if m.id != current_user.id), None)
         if partner is not None:
-            pet_icons = {"hedgehog": "🦔", "bear": "🐻", "cat": "🐱", "dog": "🐶"}
+            pet_icons = {"hedgehog": "🦔", "bear": "🐻", "cat": "🐱", "dog": "🐶", "reindeer": "🦌"}
             changes = []
             if species_changed:
                 ic = pet_icons.get(pet.species, "🐾")

@@ -258,6 +258,16 @@ img {
   pointer-events: none;
 }
 
+.snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 25;
+  pointer-events: none;
+  display: block;
+}
+
 .ambient-orb {
   position: absolute;
   border-radius: 50%;
@@ -5282,4 +5292,87 @@ input[type="time"].field-input {
   42% { transform: translate(var(--dx1, 14px), 46px) rotate(95deg); opacity: 0.88; }
   75% { transform: translate(var(--dx2, -8px), 96px) rotate(205deg); opacity: 0.72; }
   100% { transform: translate(var(--dx3, 10px), 138px) rotate(310deg); opacity: 0; }
+}
+
+/* --- 5. Winter Village: Santa's cabin chimney smoke, warm windows/lantern glow, fairy lights & snowfall --- */
+.scene-winter-moon-halo {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  margin-left: -29px;
+  margin-top: -29px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 249, 214, 0.42) 0%, rgba(255, 242, 194, 0) 70%);
+  animation: winterGlowPulse 5.2s ease-in-out infinite;
+}
+
+.scene-winter-smoke {
+  position: absolute;
+  width: var(--sz, 28px);
+  height: var(--sz, 28px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.52) 0%, rgba(235, 242, 255, 0) 72%);
+  animation: winterSmokeRise var(--dur, 6.4s) ease-out var(--delay, 0s) infinite;
+}
+
+@keyframes winterSmokeRise {
+  0% { transform: translate(0, 0) scale(0.55); opacity: 0; }
+  18% { opacity: 0.62; }
+  70% { opacity: 0.34; }
+  100% { transform: translate(22px, -54px) scale(1.65); opacity: 0; }
+}
+
+.scene-winter-glow {
+  position: absolute;
+  width: var(--sz, 32px);
+  height: var(--sz, 32px);
+  margin-left: calc(var(--sz, 32px) * -0.5);
+  margin-top: calc(var(--sz, 32px) * -0.5);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 232, 152, 0.62) 0%,
+    rgba(255, 206, 110, 0.24) 44%,
+    rgba(255, 194, 96, 0) 74%
+  );
+  animation: winterGlowPulse var(--dur, 4s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes winterGlowPulse {
+  0%, 100% { transform: scale(0.88); opacity: 0.55; }
+  50% { transform: scale(1.16); opacity: 0.96; }
+}
+
+.scene-winter-bulb {
+  position: absolute;
+  width: var(--sz, 14px);
+  height: var(--sz, 14px);
+  margin-left: calc(var(--sz, 14px) * -0.5);
+  margin-top: calc(var(--sz, 14px) * -0.5);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 252, 224, 0.96) 0%,
+    rgba(255, 224, 134, 0.68) 38%,
+    rgba(255, 198, 108, 0) 74%
+  );
+  animation: bulbTwinkle var(--dur, 2.8s) ease-in-out var(--delay, 0s) infinite;
+}
+
+.scene-winter-flake {
+  position: absolute;
+  top: -10px;
+  width: var(--sz, 5px);
+  height: var(--sz, 5px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 0%, rgba(226, 240, 255, 0.72) 58%, transparent 100%);
+  animation: winterSceneSnow var(--dur, 6s) linear var(--delay, 0s) infinite;
+}
+
+@keyframes winterSceneSnow {
+  0% { transform: translate(0, 0) scale(0.8); opacity: 0; }
+  12% { opacity: 0.92; }
+  55% { transform: translate(var(--dx, 14px), 155px) scale(1); opacity: 0.85; }
+  90% { opacity: 0.65; }
+  100% { transform: translate(calc(var(--dx, 14px) * -0.5), 310px) scale(0.85); opacity: 0; }
 }

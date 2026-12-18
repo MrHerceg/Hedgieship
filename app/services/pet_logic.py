@@ -17,7 +17,7 @@ from app.services.couple_service import get_space_members
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
 MAX_FREEZE_LOOKBACK_DAYS = 31
-VALID_SPECIES = {"hedgehog", "bear", "cat", "dog"}
+VALID_SPECIES = {"hedgehog", "bear", "cat", "dog", "reindeer"}
 
 SPECIES_META = {
     "hedgehog": {
@@ -36,9 +36,13 @@ SPECIES_META = {
         "label": "Собачка",
         "description": "Верный и радостный друг",
     },
+    "reindeer": {
+        "label": "Оленёнок",
+        "description": "Новогодний пушистый малыш",
+    },
 }
 
-VALID_SCENES = {"none", "cozy_room", "meadow", "evening_terrace", "cafe_window"}
+VALID_SCENES = {"none", "cozy_room", "meadow", "evening_terrace", "cafe_window", "winter_village"}
 
 SCENE_META = {
     "none": {
@@ -65,6 +69,11 @@ SCENE_META = {
         "label": "Кофейня у окна",
         "description": "Уютный подоконник и свежая выпечка",
         "image_url": "/static/assets/scenes/cafe_window.webp",
+    },
+    "winter_village": {
+        "label": "Зимняя сказка",
+        "description": "Домик Санты, сани и мягкий снег",
+        "image_url": "/static/assets/scenes/winter_village.webp",
     },
 }
 

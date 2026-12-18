@@ -36,6 +36,7 @@
     { id: "bear", label: "Медвежонок", sub: "Ласковый спутник" },
     { id: "cat", label: "Котик", sub: "Нежный мурлыка" },
     { id: "dog", label: "Собачка", sub: "Верный друг" },
+    { id: "reindeer", label: "Оленёнок", sub: "Новогодний малыш" },
   ];
 
   const SCENE_CATALOG = [
@@ -62,6 +63,12 @@
       label: "Кофейня у окна",
       sub: "Уютный подоконник и выпечка",
       image_url: "/static/assets/scenes/cafe_window.webp",
+    },
+    {
+      id: "winter_village",
+      label: "Зимняя сказка",
+      sub: "Домик Санты, сани и мягкий снег",
+      image_url: "/static/assets/scenes/winter_village.webp",
     },
   ];
 
@@ -513,6 +520,64 @@
           <span class="scene-terrace-leaf" style="left:90%;top:27%;--sz:8px;--h:5px;--col:rgba(156,204,142,0.92);--dx1:-16px;--dx2:6px;--dx3:-14px;--dur:6.6s;--delay:-1.1s;"></span>
           <span class="scene-terrace-leaf" style="left:86%;top:34%;--sz:7px;--h:5px;--col:rgba(246,192,208,0.92);--dx1:-12px;--dx2:-22px;--dx3:-6px;--dur:7.5s;--delay:-3.6s;"></span>
           <span class="scene-terrace-leaf" style="left:93%;top:24%;--sz:6px;--h:4px;--col:rgba(176,216,162,0.88);--dx1:-18px;--dx2:-4px;--dx3:-16px;--dur:6.8s;--delay:-5.1s;"></span>
+        </div>`;
+    }
+
+    if (sceneId === "winter_village") {
+      // Aligned to winter_village.webp: Santa's cabin lights (left), pine fairy lights (right), sleigh lantern & chimney smoke
+      const cabinBulbs = [
+        { x: 9, y: 49, sz: "13px", dur: "2.4s", delay: "0s" },
+        { x: 16, y: 48, sz: "14px", dur: "3.1s", delay: "-0.8s" },
+        { x: 25, y: 39, sz: "13px", dur: "2.7s", delay: "-1.5s" },
+        { x: 30, y: 29, sz: "14px", dur: "2.2s", delay: "-0.4s" },
+        { x: 35, y: 39, sz: "13px", dur: "3.0s", delay: "-1.9s" },
+        { x: 43, y: 48, sz: "13px", dur: "2.5s", delay: "-1.1s" },
+        // Pine tree fairy lights on the right
+        { x: 78, y: 42, sz: "14px", dur: "2.8s", delay: "-0.3s" },
+        { x: 82, y: 47, sz: "14px", dur: "2.3s", delay: "-1.4s" },
+        { x: 90, y: 32, sz: "15px", dur: "3.2s", delay: "-0.6s" },
+        { x: 94, y: 43, sz: "15px", dur: "2.6s", delay: "-2.1s" },
+        { x: 89, y: 50, sz: "14px", dur: "2.9s", delay: "-1.0s" },
+        { x: 96, y: 59, sz: "14px", dur: "2.4s", delay: "-1.7s" },
+      ];
+      const flakes = [
+        { x: 7, sz: "5px", dur: "5.8s", delay: "0s", dx: "16px" },
+        { x: 18, sz: "4px", dur: "6.9s", delay: "-2.1s", dx: "-12px" },
+        { x: 29, sz: "6px", dur: "5.2s", delay: "-3.6s", dx: "18px" },
+        { x: 39, sz: "4px", dur: "7.3s", delay: "-1.2s", dx: "-14px" },
+        { x: 48, sz: "5px", dur: "6.1s", delay: "-4.4s", dx: "14px" },
+        { x: 57, sz: "6px", dur: "5.5s", delay: "-0.7s", dx: "-16px" },
+        { x: 66, sz: "4px", dur: "6.8s", delay: "-2.8s", dx: "15px" },
+        { x: 76, sz: "5px", dur: "5.9s", delay: "-4.9s", dx: "-12px" },
+        { x: 85, sz: "6px", dur: "5.4s", delay: "-1.8s", dx: "14px" },
+        { x: 93, sz: "4px", dur: "6.5s", delay: "-3.3s", dx: "-15px" },
+      ];
+      return `
+        <div class="scene-fx-layer scene-fx-winter-village" aria-hidden="true">
+          <span class="scene-winter-moon-halo" style="left:67.5%;top:14.5%;"></span>
+          <span class="scene-sky-star" style="left:46.5%;top:11.5%;--dur:2.8s;--delay:-0.3s;"></span>
+          <span class="scene-sky-star" style="left:58%;top:8.5%;--dur:3.4s;--delay:-1.5s;"></span>
+          <span class="scene-sky-star" style="left:57%;top:22.5%;--dur:2.6s;--delay:-2.2s;"></span>
+          <span class="scene-sky-star" style="left:80%;top:7.5%;--dur:3.1s;--delay:-0.9s;"></span>
+          <span class="scene-winter-smoke" style="left:15.5%;top:20%;--sz:26px;--dur:6.2s;--delay:0s;"></span>
+          <span class="scene-winter-smoke" style="left:16.5%;top:19%;--sz:32px;--dur:6.8s;--delay:-2.1s;"></span>
+          <span class="scene-winter-smoke" style="left:17.5%;top:18%;--sz:28px;--dur:6.5s;--delay:-4.2s;"></span>
+          <span class="scene-winter-glow" style="left:11%;top:55.5%;--sz:34px;--dur:4.2s;--delay:0s;"></span>
+          <span class="scene-winter-glow" style="left:22%;top:55%;--sz:36px;--dur:4.6s;--delay:-1.4s;"></span>
+          <span class="scene-winter-glow" style="left:35.3%;top:53%;--sz:26px;--dur:3.4s;--delay:-0.7s;"></span>
+          <span class="scene-winter-glow" style="left:71.6%;top:67.5%;--sz:34px;--dur:3.0s;--delay:-1.1s;"></span>
+          ${cabinBulbs
+            .map(
+              (b) =>
+                `<span class="scene-winter-bulb" style="left:${b.x}%;top:${b.y}%;--sz:${b.sz};--dur:${b.dur};--delay:${b.delay};"></span>`
+            )
+            .join("")}
+          ${flakes
+            .map(
+              (f) =>
+                `<span class="scene-winter-flake" style="left:${f.x}%;--sz:${f.sz};--dur:${f.dur};--delay:${f.delay};--dx:${f.dx};"></span>`
+            )
+            .join("")}
         </div>`;
     }
 
@@ -2690,11 +2755,11 @@
         <div class="segmented-control" style="margin-bottom: 12px;">
           <button type="button" class="seg-btn ${activeTab === "pets" ? "active" : ""}" data-studio-tab="pets">
             ${ICONS.heartFilled}
-            <span>Питомцы · 4</span>
+            <span>Питомцы · ${PET_CATALOG.length}</span>
           </button>
           <button type="button" class="seg-btn ${activeTab === "scenes" ? "active" : ""}" data-studio-tab="scenes">
             ${ICONS.image}
-            <span>Сцены · 4</span>
+            <span>Сцены · ${SCENE_CATALOG.length}</span>
           </button>
         </div>
 
@@ -6605,7 +6670,7 @@
               placeholder="Пушистик"
             />
             <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 6px;">
-              По умолчанию поселится ёжик — внутри приложения его можно бесплатно сменить на медвежонка, котика или собачку и выбрать фон.
+              По умолчанию поселится ёжик — внутри приложения его можно бесплатно сменить на медвежонка, котика, собачку или оленёнка и выбрать фон.
             </div>
           </div>
 
@@ -7070,6 +7135,135 @@
     }
   }
 
+  // =========================================================================
+  // Global Winter Snowfall Overlay (Single Lightweight Canvas, 60fps Mobile)
+  // =========================================================================
+  function initGlobalSnowfall() {
+    const canvas = document.getElementById("snow-canvas");
+    if (!canvas) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let rafId = null;
+    let lastTs = 0;
+
+    function resize() {
+      width = window.innerWidth || 390;
+      height = window.innerHeight || 844;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+
+    const flakeCount = width < 440 ? 28 : 36;
+    const flakes = Array.from({ length: flakeCount }, (_, i) => {
+      const isCrystal = i % 3 === 0;
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: isCrystal ? 4.2 + Math.random() * 2.8 : 1.7 + Math.random() * 2.1,
+        vy: isCrystal ? 22 + Math.random() * 18 : 16 + Math.random() * 22,
+        vx: (Math.random() - 0.5) * 8,
+        swayAmp: 10 + Math.random() * 14,
+        swayFreq: 0.45 + Math.random() * 0.65,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        rotSpeed: (Math.random() - 0.5) * 0.55,
+        alpha: isCrystal ? 0.56 + Math.random() * 0.24 : 0.48 + Math.random() * 0.28,
+        isCrystal,
+      };
+    });
+
+    function drawCrystal(x, y, radius, rot, alpha) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      // Soft icy sky-blue outline so delicate snowflakes read clearly on pastel white cards
+      ctx.strokeStyle = `rgba(148, 186, 224, ${(alpha * 0.72).toFixed(3)})`;
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = "round";
+      for (let k = 0; k < 3; k++) {
+        const ang = (k * Math.PI) / 3;
+        const dx = Math.cos(ang) * radius;
+        const dy = Math.sin(ang) * radius;
+        ctx.beginPath();
+        ctx.moveTo(-dx, -dy);
+        ctx.lineTo(dx, dy);
+        ctx.stroke();
+      }
+      // Crisp bright snow highlight core
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.95, alpha + 0.18).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1.1, radius * 0.24), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function step(ts) {
+      if (document.hidden) {
+        rafId = null;
+        return;
+      }
+      const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+      lastTs = ts;
+      const tSec = ts * 0.001;
+
+      ctx.clearRect(0, 0, width, height);
+
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        f.y += f.vy * dt;
+        f.x += (f.vx + Math.sin(tSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+        f.rot += f.rotSpeed * dt;
+
+        if (f.y > height + 14) {
+          f.y = -12;
+          f.x = Math.random() * width;
+        }
+        if (f.x < -14) f.x = width + 14;
+        else if (f.x > width + 14) f.x = -14;
+
+        if (f.isCrystal) {
+          drawCrystal(f.x, f.y, f.r, f.rot, f.alpha);
+        } else {
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r + 0.6, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(156, 192, 228, ${(f.alpha * 0.45).toFixed(3)})`;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.92, f.alpha + 0.14).toFixed(3)})`;
+          ctx.fill();
+        }
+      }
+
+      rafId = requestAnimationFrame(step);
+    }
+
+    window.addEventListener("resize", resize, { passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+        lastTs = 0;
+      } else if (!document.hidden && !rafId) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(step);
+      }
+    });
+
+    rafId = requestAnimationFrame(step);
+  }
+
   function boot() {
     if (tg) {
       try {
@@ -7093,6 +7287,7 @@
         // Ignore on older clients
       }
     }
+    initGlobalSnowfall();
     initChrome();
     const urlParams = new URLSearchParams(window.location.search);
     const rawSpace = urlParams.get("space");
