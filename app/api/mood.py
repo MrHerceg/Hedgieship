@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import require_couple
@@ -72,30 +73,44 @@ async def set_today_mood(
         )
 
     today = settings.today_local()
-    res = await db.execute(
+    cleaned_note = body.note.strip()[:200] if body.note else None
+
+    update_cols: dict[str, Any] = {
+        "couple_id": couple.id,
+        "mood": body.mood,
+    }
+    if body.note is not None:
+        update_cols["note"] = cleaned_note
+
+    stmt = mysql_insert(DailyMood).values(
+        couple_id=couple.id,
+        user_id=current_user.id,
+        mood_date=today,
+        mood=body.mood,
+        note=cleaned_note,
+    )
+    await db.execute(stmt.on_duplicate_key_update(**update_cols))
+    await db.commit()
+
+    members = await get_space_members(db, couple.id)
+    member_ids = [m.id for m in members]
+    mood_res = await db.execute(
         select(DailyMood).where(
-            DailyMood.user_id == current_user.id,
+            DailyMood.user_id.in_(member_ids),
             DailyMood.mood_date == today,
         )
     )
-    entry = res.scalar_one_or_none()
-    cleaned_note = body.note.strip()[:200] if body.note else None
+    mood_map = {m.user_id: m for m in mood_res.scalars().all()}
+    partner = next((m for m in members if m.id != current_user.id), None)
+    my_mood = mood_map.get(current_user.id)
+    partner_mood = mood_map.get(partner.id) if partner else None
 
-    if entry is None:
-        entry = DailyMood(
-            couple_id=couple.id,
-            user_id=current_user.id,
-            mood_date=today,
-            mood=body.mood,
-            note=cleaned_note,
-        )
-        db.add(entry)
-    else:
-        entry.couple_id = couple.id
-        entry.mood = body.mood
-        if body.note is not None:
-            entry.note = cleaned_note
-
-    await db.commit()
-    return await get_today_moods(current_user=current_user, db=db)
+    return {
+        "moods": {
+            "my_mood": my_mood.mood if my_mood else body.mood,
+            "my_note": my_mood.note if my_mood else cleaned_note,
+            "partner_mood": partner_mood.mood if partner_mood else None,
+            "partner_note": partner_mood.note if partner_mood else None,
+        }
+    }
 

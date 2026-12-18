@@ -226,6 +226,7 @@ async def get_current_week_brief(
     db: AsyncSession,
     couple: Couple,
     current_user: User,
+    members: list[User] | None = None,
 ) -> dict[str, Any]:
     """Lightweight status summary for the main 'Мы' screen."""
     today = settings.today_local()
@@ -237,7 +238,9 @@ async def get_current_week_brief(
         )
     )
     done_ids = set(res.scalars().all())
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    if members is None:
+        members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     my_done = current_user.id in done_ids
     partner_done = partner is not None and partner.id in done_ids
     return {

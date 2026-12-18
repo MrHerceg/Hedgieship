@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import random
@@ -12,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -344,6 +345,32 @@ async def list_places(
     }
 
 
+def _process_and_save_place_webp(raw_data_url: str) -> str:
+    raw = raw_data_url.strip()
+    if "," in raw:
+        raw = raw.split(",", 1)[1]
+    try:
+        binary = base64.b64decode(raw, validate=True)
+    except Exception as exc:
+        raise ValueError("Некорректный формат изображения") from exc
+
+    if len(binary) > MAX_IMAGE_BYTES:
+        raise ValueError("Изображение слишком большое (максимум 15 МБ)")
+
+    try:
+        with Image.open(io.BytesIO(binary)) as img:
+            oriented = ImageOps.exif_transpose(img)
+            rgb = oriented.convert("RGB")
+            rgb.thumbnail((880, 880), Image.Resampling.LANCZOS)
+            filename = f"place_{uuid.uuid4().hex[:16]}.webp"
+            dest = settings.uploads_dir / filename
+            rgb.save(dest, format="WEBP", quality=82, method=4)
+    except Exception as exc:
+        raise ValueError("Не удалось обработать изображение") from exc
+
+    return filename
+
+
 @router.post("/upload-image")
 async def upload_place_image(
     body: UploadPlaceImageRequest,
@@ -351,26 +378,10 @@ async def upload_place_image(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     await require_couple(db, current_user)
-    raw = body.data_url.strip()
-    if "," in raw:
-        raw = raw.split(",", 1)[1]
     try:
-        binary = base64.b64decode(raw, validate=True)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Некорректный формат изображения") from exc
-
-    if len(binary) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=400, detail="Изображение слишком большое (максимум 15 МБ)")
-
-    try:
-        with Image.open(io.BytesIO(binary)) as img:
-            rgb = img.convert("RGB")
-            rgb.thumbnail((880, 880), Image.Resampling.LANCZOS)
-            filename = f"place_{uuid.uuid4().hex[:16]}.webp"
-            dest = settings.uploads_dir / filename
-            rgb.save(dest, format="WEBP", quality=82, method=4)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Не удалось обработать изображение") from exc
+        filename = await asyncio.to_thread(_process_and_save_place_webp, body.data_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return {"image_url": f"/uploads/{filename}"}
 
@@ -521,6 +532,8 @@ async def update_place(
         item.end_date = None
     elif body.end_date is not None:
         item.end_date = body.end_date if (not item.event_date or body.end_date >= item.event_date) else None
+    elif item.event_date and item.end_date and item.end_date < item.event_date:
+        item.end_date = None
 
     if body.place_kind is not None:
         item.place_kind = _normalize_kind(item.section, body.place_kind, has_date=item.event_date is not None)

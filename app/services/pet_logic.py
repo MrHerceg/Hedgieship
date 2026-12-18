@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -122,19 +123,72 @@ def format_date_ru(d: date) -> str:
     return f"{d.day} {MONTHS_GENITIVE_RU.get(d.month, '')}"
 
 
-async def get_or_create_pet(db: AsyncSession, couple_id: int) -> Pet:
-    res = await db.execute(select(Pet).where(Pet.couple_id == couple_id))
+async def get_or_create_pet(db: AsyncSession, couple_id: int, for_update: bool = False) -> Pet:
+    q = select(Pet).where(Pet.couple_id == couple_id)
+    if for_update:
+        q = q.with_for_update()
+    res = await db.execute(q)
     pet = res.scalar_one_or_none()
     if pet is None:
-        pet = Pet(
-            couple_id=couple_id,
-            name="Пушистик",
-            species="hedgehog",
-            freezes_remaining=MAX_FREEZES_PER_COUPLE,
+        await db.execute(
+            mysql_insert(Pet)
+            .values(
+                couple_id=couple_id,
+                name="Пушистик",
+                species="hedgehog",
+                freezes_remaining=MAX_FREEZES_PER_COUPLE,
+            )
+            .prefix_with("IGNORE")
         )
-        db.add(pet)
         await db.flush()
+        res = await db.execute(select(Pet).where(Pet.couple_id == couple_id).with_for_update())
+        pet = res.scalar_one()
     return pet
+
+
+def compute_streak_from_days(
+    fed_days: set[date],
+    frozen_days: set[date],
+    today: date,
+) -> tuple[int, date | None]:
+    """Pure streak calculator from synergy-completed days and freeze-protected days."""
+    covered_days = fed_days | frozen_days
+    if today in covered_days:
+        cursor: date | None = today
+    elif (today - timedelta(days=1)) in covered_days:
+        cursor = today - timedelta(days=1)
+    else:
+        cursor = None
+
+    streak = 0
+    latest_covered: date | None = cursor
+    while cursor is not None and cursor in covered_days:
+        if cursor in fed_days:
+            streak += 1
+        cursor -= timedelta(days=1)
+    return streak, latest_covered
+
+
+async def sync_pet_streak_fields(
+    db: AsyncSession,
+    pet: Pet,
+    streak: int,
+    latest_covered: date | None,
+) -> bool:
+    """Update cached streak columns on Pet only when values actually changed."""
+    changed = False
+    if pet.streak_days != streak:
+        pet.streak_days = streak
+        changed = True
+    if streak > pet.best_streak:
+        pet.best_streak = streak
+        changed = True
+    if latest_covered is not None and pet.last_streak_date != latest_covered:
+        pet.last_streak_date = latest_covered
+        changed = True
+    if changed:
+        await db.flush()
+    return changed
 
 
 async def recalculate_pet_streak(db: AsyncSession, pet: Pet, today: date) -> tuple[int, set[date], set[date]]:
@@ -156,36 +210,8 @@ async def recalculate_pet_streak(db: AsyncSession, pet: Pet, today: date) -> tup
     )
     frozen_days: set[date] = set(frz_res.scalars().all())
 
-    covered_days = fed_days | frozen_days
-
-    if today in covered_days:
-        cursor = today
-    elif (today - timedelta(days=1)) in covered_days:
-        cursor = today - timedelta(days=1)
-    else:
-        cursor = None
-
-    streak = 0
-    latest_covered: date | None = cursor
-    while cursor is not None and cursor in covered_days:
-        if cursor in fed_days:
-            streak += 1
-        cursor -= timedelta(days=1)
-
-    changed = False
-    if pet.streak_days != streak:
-        pet.streak_days = streak
-        changed = True
-    if streak > pet.best_streak:
-        pet.best_streak = streak
-        changed = True
-    if latest_covered is not None and pet.last_streak_date != latest_covered:
-        pet.last_streak_date = latest_covered
-        changed = True
-
-    if changed:
-        await db.flush()
-
+    streak, latest_covered = compute_streak_from_days(fed_days, frozen_days, today)
+    await sync_pet_streak_fields(db, pet, streak, latest_covered)
     return streak, fed_days, frozen_days
 
 
@@ -193,10 +219,17 @@ async def serialize_pet_state(
     db: AsyncSession,
     couple: Couple,
     current_user: User,
+    members: list[User] | None = None,
+    pet: Pet | None = None,
+    streak_info: tuple[int, set[date], set[date]] | None = None,
 ) -> dict[str, Any]:
     today = settings.today_local()
-    pet = await get_or_create_pet(db, couple.id)
-    effective_streak, fed_days, frozen_days = await recalculate_pet_streak(db, pet, today)
+    if pet is None:
+        pet = await get_or_create_pet(db, couple.id)
+    if streak_info is not None:
+        effective_streak, fed_days, frozen_days = streak_info
+    else:
+        effective_streak, fed_days, frozen_days = await recalculate_pet_streak(db, pet, today)
 
     feeds_res = await db.execute(
         select(PetDailyFeed).where(
@@ -206,7 +239,8 @@ async def serialize_pet_state(
     )
     feeds_by_user = {f.user_id: f for f in feeds_res.scalars().all()}
 
-    members = await get_space_members(db, couple.id)
+    if members is None:
+        members = await get_space_members(db, couple.id)
     partner = next((m for m in members if m.id != current_user.id), None)
 
     my_taps = feeds_by_user[current_user.id].taps if current_user.id in feeds_by_user else 0
@@ -283,25 +317,29 @@ async def process_pet_tap(
 ) -> dict[str, Any]:
     """Apply 1..30 feeding taps for current_user (Variant B: 30 taps per partner per day)."""
     today = settings.today_local()
-    pet = await get_or_create_pet(db, couple.id)
+    # Serialize concurrent taps / simultaneous partner 30/30 finishes on the single Pet row
+    pet = await get_or_create_pet(db, couple.id, for_update=True)
 
-    feed_res = await db.execute(
-        select(PetDailyFeed).where(
-            PetDailyFeed.pet_id == pet.id,
-            PetDailyFeed.user_id == current_user.id,
-            PetDailyFeed.feed_date == today,
-        )
-    )
-    my_feed = feed_res.scalar_one_or_none()
-    if my_feed is None:
-        my_feed = PetDailyFeed(
+    await db.execute(
+        mysql_insert(PetDailyFeed)
+        .values(
             pet_id=pet.id,
             user_id=current_user.id,
             feed_date=today,
             taps=0,
         )
-        db.add(my_feed)
-        await db.flush()
+        .prefix_with("IGNORE")
+    )
+    feed_res = await db.execute(
+        select(PetDailyFeed)
+        .where(
+            PetDailyFeed.pet_id == pet.id,
+            PetDailyFeed.user_id == current_user.id,
+            PetDailyFeed.feed_date == today,
+        )
+        .with_for_update()
+    )
+    my_feed = feed_res.scalar_one()
 
     clamped_count = max(1, min(TAPS_PER_PARTNER, count))
     old_taps = my_feed.taps
@@ -338,17 +376,20 @@ async def process_pet_tap(
         partner_done = p_feed is not None and p_feed.taps >= TAPS_PER_PARTNER
 
     if my_feed.taps >= TAPS_PER_PARTNER and partner_done:
+        await db.execute(
+            mysql_insert(PetDailySynergy)
+            .values(pet_id=pet.id, feed_date=today, bonus_awarded=False)
+            .prefix_with("IGNORE")
+        )
         syn_res = await db.execute(
-            select(PetDailySynergy).where(
+            select(PetDailySynergy)
+            .where(
                 PetDailySynergy.pet_id == pet.id,
                 PetDailySynergy.feed_date == today,
             )
+            .with_for_update()
         )
-        synergy = syn_res.scalar_one_or_none()
-        if synergy is None:
-            synergy = PetDailySynergy(pet_id=pet.id, feed_date=today, bonus_awarded=False)
-            db.add(synergy)
-            await db.flush()
+        synergy = syn_res.scalar_one()
 
         if not synergy.bonus_awarded:
             synergy.bonus_awarded = True
@@ -406,7 +447,8 @@ async def get_streak_calendar(
 
     pet = await get_or_create_pet(db, couple.id)
     streak, fed_days, frozen_days = await recalculate_pet_streak(db, pet, today)
-    await db.commit()
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
 
     first_day = date(target_year, target_month, 1)
     days_in_month = calendar.monthrange(target_year, target_month)[1]
@@ -496,7 +538,7 @@ async def apply_streak_freeze(
 ) -> dict[str, Any]:
     """Use 1 of the couple's 3 streak freezes on a missed (or today's unfinished) day."""
     today = settings.today_local()
-    pet = await get_or_create_pet(db, couple.id)
+    pet = await get_or_create_pet(db, couple.id, for_update=True)
 
     if pet.freezes_remaining <= 0:
         raise ValueError("У вашей пары не осталось заморозок (использованы все 3 из 3)")
@@ -517,12 +559,17 @@ async def apply_streak_freeze(
     if freeze_date in frozen_days:
         raise ValueError("Этот день уже защищён заморозкой")
 
-    freeze = PetStreakFreeze(
-        pet_id=pet.id,
-        freeze_date=freeze_date,
-        used_by_user_id=current_user.id,
+    ins_res = await db.execute(
+        mysql_insert(PetStreakFreeze)
+        .values(
+            pet_id=pet.id,
+            freeze_date=freeze_date,
+            used_by_user_id=current_user.id,
+        )
+        .prefix_with("IGNORE")
     )
-    db.add(freeze)
+    if ins_res.rowcount == 0:
+        raise ValueError("Этот день уже защищён заморозкой")
     pet.freezes_remaining = max(0, pet.freezes_remaining - 1)
     await db.flush()
 

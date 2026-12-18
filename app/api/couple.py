@@ -17,6 +17,7 @@ from app.api.common import (
     serialize_couple,
     serialize_user_spaces,
 )
+from app.api.me import build_bootstrap_response
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
@@ -30,7 +31,6 @@ from app.services.couple_service import (
     switch_active_space,
 )
 from app.services.notifier import format_space_notification, send_telegram_message
-from app.services.pet_logic import serialize_pet_state
 
 router = APIRouter(prefix="/couple", tags=["couple"])
 
@@ -65,7 +65,8 @@ async def list_spaces(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     spaces = await serialize_user_spaces(db, current_user)
-    await db.commit()
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
     return {"spaces": spaces}
 
 
@@ -76,15 +77,11 @@ async def switch_space(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        couple = await switch_active_space(db=db, user=current_user, couple_id=body.couple_id)
+        await switch_active_space(db=db, user=current_user, couple_id=body.couple_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    couple_data = await serialize_couple(db, couple, current_user)
-    pet_data = await serialize_pet_state(db, couple, current_user)
-    spaces = await serialize_user_spaces(db, current_user)
-    await db.commit()
-    return {"couple": couple_data, "pet": pet_data, "spaces": spaces}
+    return await build_bootstrap_response(db, current_user)
 
 
 @router.post("/create")
@@ -94,7 +91,7 @@ async def create_couple(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        couple = await create_couple_for_user(
+        await create_couple_for_user(
             db=db,
             user=current_user,
             couple_name=body.couple_name,
@@ -105,11 +102,7 @@ async def create_couple(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    couple_data = await serialize_couple(db, couple, current_user)
-    pet_data = await serialize_pet_state(db, couple, current_user)
-    spaces = await serialize_user_spaces(db, current_user)
-    await db.commit()
-    return {"couple": couple_data, "pet": pet_data, "spaces": spaces}
+    return await build_bootstrap_response(db, current_user)
 
 
 @router.post("/join")
@@ -119,15 +112,11 @@ async def join_couple(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        couple, _ = await join_couple_by_code(db=db, user=current_user, raw_code=body.code)
+        await join_couple_by_code(db=db, user=current_user, raw_code=body.code)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    couple_data = await serialize_couple(db, couple, current_user)
-    pet_data = await serialize_pet_state(db, couple, current_user)
-    spaces = await serialize_user_spaces(db, current_user)
-    await db.commit()
-    return {"couple": couple_data, "pet": pet_data, "spaces": spaces}
+    return await build_bootstrap_response(db, current_user)
 
 
 @router.patch("")
@@ -172,10 +161,9 @@ async def update_couple(
         current_user.theme = th
 
     await db.commit()
-    await db.refresh(couple)
 
+    members = await get_space_members(db, couple.id)
     if theme_changed:
-        members = await get_space_members(db, couple.id)
         partner = next((m for m in members if m.id != current_user.id), None)
         if partner is not None:
             theme_lbl = THEME_LABELS.get(couple.theme, couple.theme)
@@ -187,9 +175,13 @@ async def update_couple(
                 couple_id=couple.id,
             )
 
+    couple_data = await serialize_couple(db, couple, current_user, members=members)
+    spaces_data = await serialize_user_spaces(db, current_user)
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
     return {
-        "couple": await serialize_couple(db, couple, current_user),
-        "spaces": await serialize_user_spaces(db, current_user),
+        "couple": couple_data,
+        "spaces": spaces_data,
     }
 
 
@@ -201,7 +193,8 @@ async def leave_couple(
     couple = await require_couple(db, current_user)
     next_active = await leave_space(db=db, user=current_user, couple_id=couple.id)
     spaces = await serialize_user_spaces(db, current_user)
-    await db.commit()
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
     return {
         "ok": True,
         "next_couple_id": next_active.id if next_active else None,

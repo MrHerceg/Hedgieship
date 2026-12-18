@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,15 +16,15 @@ from app.api.common import (
     THEME_LABELS,
     VALID_THEMES,
     compute_date_countdown,
+    load_user_spaces_bundle,
     serialize_couple,
     serialize_user,
-    serialize_user_spaces,
 )
+from app.api.places import serialize_place
 from app.auth import get_current_user
 from app.config import settings
-from app.database import get_db
+from app.database import async_session_factory, get_db
 from app.models import CoupleMember, DailyMood, ImportantDate, PlaceItem, User
-from app.api.places import serialize_place
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
 from app.services.notifier import format_space_notification, send_telegram_message
@@ -32,42 +33,63 @@ from app.services.tag_service import get_space_tags_map
 
 router = APIRouter(tags=["me"])
 
-# Simple in-memory cache for Telegram avatar bytes: telegram_id -> (expires_ts, bytes, content_type)
-_avatar_cache: dict[int, tuple[float, bytes, str]] = {}
+# In-memory cache for Telegram avatar bytes: telegram_id -> (expires_ts, bytes, mime_type, etag)
+_avatar_cache: dict[int, tuple[float, bytes, str, str]] = {}
+_AVATAR_CACHE_TTL_SEC = 21600  # 6 hours
+_AVATAR_CACHE_MAX_ENTRIES = 500
+_AVATAR_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=86400"
+
+
+def invalidate_avatar_cache(telegram_id: int) -> None:
+    _avatar_cache.pop(telegram_id, None)
+
+
+def _detect_image_mime(data: bytes, file_path: str | None = None) -> str:
+    """Detect true image MIME type from magic bytes so Cloudflare & iOS WKWebView cache avatars."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if file_path:
+        low = file_path.lower()
+        if low.endswith(".png"):
+            return "image/png"
+        if low.endswith(".webp"):
+            return "image/webp"
+        if low.endswith(".gif"):
+            return "image/gif"
+    return "image/jpeg"
 
 
 class ThemeUpdate(BaseModel):
     theme: str
 
 
-@router.get("/me")
-async def get_bootstrap(
-    space_id: int | None = Query(default=None),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
-    """Return complete initial state for the Mini App including all user spaces."""
-    if space_id is not None and space_id > 0:
-        mem_chk = await db.execute(
-            select(CoupleMember.couple_id).where(
-                CoupleMember.couple_id == space_id,
-                CoupleMember.user_id == current_user.id,
-            )
-        )
-        if mem_chk.scalar_one_or_none() is not None and current_user.couple_id != space_id:
-            current_user.couple_id = space_id
-            await db.flush()
-
+async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict[str, Any]:
+    """Build complete Mini App bootstrap payload reusing batch-loaded spaces/members/pets."""
     user_data = serialize_user(current_user)
-    couple = await ensure_active_couple(db, current_user)
-    spaces = await serialize_user_spaces(db, current_user)
+    (
+        spaces_orm,
+        spaces_data,
+        members_by_couple,
+        pets_by_couple,
+        streak_info_by_pet,
+    ) = await load_user_spaces_bundle(db, current_user)
 
-    if couple is None:
-        await db.commit()
+    if not spaces_orm:
+        if current_user.couple_id is not None:
+            current_user.couple_id = None
+            await db.flush()
+        if db.new or db.dirty or db.deleted:
+            await db.commit()
         return {
             "user": user_data,
             "couple": None,
-            "spaces": spaces,
+            "spaces": spaces_data,
             "pet": None,
             "moods": None,
             "upcoming_dates": [],
@@ -77,21 +99,42 @@ async def get_bootstrap(
             "bot_username": settings.bot_username,
         }
 
-    couple_data = await serialize_couple(db, couple, current_user)
-    pet_data = await serialize_pet_state(db, couple, current_user)
-    await db.commit()
+    couple = next((s for s in spaces_orm if s.id == current_user.couple_id), None)
+    if couple is None:
+        couple = spaces_orm[0]
+        current_user.couple_id = couple.id
+        await db.flush()
+        for sp_item in spaces_data:
+            sp_item["is_active"] = sp_item["id"] == couple.id
+
+    members = members_by_couple.get(couple.id, [])
+    pet = pets_by_couple.get(couple.id)
+    streak_info = streak_info_by_pet.get(pet.id) if pet is not None else None
+
+    couple_data = await serialize_couple(db, couple, current_user, members=members)
+    pet_data = await serialize_pet_state(
+        db,
+        couple,
+        current_user,
+        members=members,
+        pet=pet,
+        streak_info=streak_info,
+    )
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
 
     # Today's moods (scoped by member user IDs so daily mood works across all user spaces)
     today = settings.today_local()
-    members = await get_space_members(db, couple.id)
     member_ids = [m.id for m in members]
-    mood_res = await db.execute(
-        select(DailyMood).where(
-            DailyMood.user_id.in_(member_ids),
-            DailyMood.mood_date == today,
+    mood_map: dict[int, DailyMood] = {}
+    if member_ids:
+        mood_res = await db.execute(
+            select(DailyMood).where(
+                DailyMood.user_id.in_(member_ids),
+                DailyMood.mood_date == today,
+            )
         )
-    )
-    mood_map = {m.user_id: m for m in mood_res.scalars().all()}
+        mood_map = {m.user_id: m for m in mood_res.scalars().all()}
     partner_id = couple_data["partner"]["id"] if couple_data["partner"] else None
 
     my_mood = mood_map.get(current_user.id)
@@ -147,13 +190,14 @@ async def get_bootstrap(
     serialized_places.sort(key=lambda x: (x["_sort_days"], x["event_time"] or "99:99", -x["id"]))
     upcoming_places = [{k: v for k, v in p.items() if k != "_sort_days"} for p in serialized_places[:2]]
 
-    checkin_brief = await get_current_week_brief(db, couple, current_user)
+    is_friend = getattr(couple, "space_type", "couple") == "friend"
+    checkin_brief = None if is_friend else await get_current_week_brief(db, couple, current_user, members=members)
     tags_map = await get_space_tags_map(db, couple.id)
 
     return {
         "user": user_data,
         "couple": couple_data,
-        "spaces": spaces,
+        "spaces": spaces_data,
         "pet": pet_data,
         "moods": moods_data,
         "upcoming_dates": upcoming,
@@ -162,6 +206,27 @@ async def get_bootstrap(
         "tags_map": tags_map,
         "bot_username": settings.bot_username,
     }
+
+
+@router.get("/me")
+async def get_bootstrap(
+    space_id: int | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Return complete initial state for the Mini App including all user spaces."""
+    if space_id is not None and space_id > 0 and current_user.couple_id != space_id:
+        mem_chk = await db.execute(
+            select(CoupleMember.couple_id).where(
+                CoupleMember.couple_id == space_id,
+                CoupleMember.user_id == current_user.id,
+            )
+        )
+        if mem_chk.scalar_one_or_none() is not None:
+            current_user.couple_id = space_id
+            await db.flush()
+
+    return await build_bootstrap_response(db, current_user)
 
 
 @router.patch("/me/theme")
@@ -200,27 +265,36 @@ async def update_theme(
 
 
 @router.get("/avatar/{telegram_id}")
-async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Response:
-    """Proxy Telegram profile photo safely without exposing bot token to frontend."""
+async def get_avatar(
+    telegram_id: int,
+    if_none_match: str | None = Header(default=None, alias="If-None-Match"),
+) -> Response:
+    """Proxy Telegram profile photo with true image MIME, ETag/304, and zero DB usage on cache hit."""
     now = time.time()
     cached = _avatar_cache.get(telegram_id)
     if cached and cached[0] > now:
-        return Response(
-            content=cached[1],
-            media_type=cached[2],
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+        _, data, mime_type, etag = cached
+        headers = {"Cache-Control": _AVATAR_CACHE_CONTROL, "ETag": etag}
+        if if_none_match and etag in if_none_match:
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        return Response(content=data, media_type=mime_type, headers=headers)
 
-    res = await db.execute(select(User).where(User.telegram_id == telegram_id))
-    user = res.scalar_one_or_none()
-    if user is None or not user.avatar_file_id or not settings.bot_token:
+    if not settings.bot_token:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+
+    # Open DB briefly only on cache miss and release the connection before hitting Telegram API
+    async with async_session_factory() as db:
+        res = await db.execute(select(User.avatar_file_id).where(User.telegram_id == telegram_id))
+        avatar_file_id = res.scalar_one_or_none()
+
+    if not avatar_file_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
 
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             meta_resp = await client.get(
                 f"https://api.telegram.org/bot{settings.bot_token}/getFile",
-                params={"file_id": user.avatar_file_id},
+                params={"file_id": avatar_file_id},
             )
             if meta_resp.status_code != 200:
                 raise HTTPException(status_code=404, detail="Avatar fetch failed")
@@ -234,14 +308,24 @@ async def get_avatar(telegram_id: int, db: AsyncSession = Depends(get_db)) -> Re
             if img_resp.status_code != 200:
                 raise HTTPException(status_code=404, detail="Avatar download failed")
 
-            content_type = img_resp.headers.get("content-type", "image/jpeg")
             data = img_resp.content
-            _avatar_cache[telegram_id] = (now + 21600, data, content_type)
-            return Response(
-                content=data,
-                media_type=content_type,
-                headers={"Cache-Control": "public, max-age=86400"},
-            )
+            mime_type = _detect_image_mime(data, file_path)
+            etag = f'"{hashlib.sha256(data).hexdigest()[:16]}"'
+
+            if len(_avatar_cache) >= _AVATAR_CACHE_MAX_ENTRIES:
+                # Evict expired entries first, then oldest entry
+                expired_keys = [k for k, v in _avatar_cache.items() if v[0] <= now]
+                for k in expired_keys:
+                    _avatar_cache.pop(k, None)
+                if len(_avatar_cache) >= _AVATAR_CACHE_MAX_ENTRIES:
+                    oldest_key = min(_avatar_cache, key=lambda k: _avatar_cache[k][0])
+                    _avatar_cache.pop(oldest_key, None)
+
+            _avatar_cache[telegram_id] = (now + _AVATAR_CACHE_TTL_SEC, data, mime_type, etag)
+            headers = {"Cache-Control": _AVATAR_CACHE_CONTROL, "ETag": etag}
+            if if_none_match and etag in if_none_match:
+                return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+            return Response(content=data, media_type=mime_type, headers=headers)
     except HTTPException:
         raise
     except Exception as exc:

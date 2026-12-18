@@ -190,7 +190,8 @@ async def add_shopping_item(
     await db.commit()
     await db.refresh(item)
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     if partner is not None:
         item_line = f"{item.title} ({item.category})"
         background_tasks.add_task(
@@ -307,7 +308,8 @@ async def add_todo_item(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
-    member_ids = {m.id for m in couple.members}
+    members = await get_space_members(db, couple.id)
+    member_ids = {m.id for m in members}
     assignee_id = body.assigned_to_user_id if body.assigned_to_user_id in member_ids else None
     priority = "high" if body.priority == "high" else "normal"
 
@@ -324,7 +326,7 @@ async def add_todo_item(
     await db.commit()
     await db.refresh(item)
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    partner = next((m for m in members if m.id != current_user.id), None)
     if partner is not None:
         item_line = f"{item.title} [Важное]" if item.priority == "high" else item.title
         background_tasks.add_task(
@@ -376,7 +378,8 @@ async def update_todo_item(
     if body.clear_assignee:
         item.assigned_to_user_id = None
     elif body.assigned_to_user_id is not None:
-        member_ids = {m.id for m in couple.members}
+        members = await get_space_members(db, couple.id)
+        member_ids = {m.id for m in members}
         if body.assigned_to_user_id in member_ids:
             item.assigned_to_user_id = body.assigned_to_user_id
     if body.priority in {"normal", "high"}:
@@ -440,7 +443,8 @@ async def add_craving_item(
     await db.commit()
     await db.refresh(item)
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     if partner is not None:
         background_tasks.add_task(
             notify_partner_list_addition,

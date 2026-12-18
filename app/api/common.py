@@ -12,8 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models import (
     Couple,
+    CoupleMember,
     CravingItem,
     ImportantDate,
+    Pet,
+    PetDailySynergy,
+    PetStreakFreeze,
     PlaceItem,
     ShoppingItem,
     TodoItem,
@@ -27,7 +31,12 @@ from app.services.couple_service import (
     normalize_space_type,
     space_type_label,
 )
-from app.services.pet_logic import get_or_create_pet, get_pet_image_url, recalculate_pet_streak
+from app.services.pet_logic import (
+    compute_streak_from_days,
+    get_or_create_pet,
+    get_pet_image_url,
+    sync_pet_streak_fields,
+)
 
 VALID_THEMES = {"pearl_rose", "mint_cream", "sky_silk", "peach_sunset"}
 THEME_LABELS = {
@@ -87,8 +96,14 @@ async def require_couple(db: AsyncSession, user: User) -> Couple:
     return couple
 
 
-async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User) -> dict[str, Any]:
-    members = await get_space_members(db, couple.id)
+async def serialize_couple(
+    db: AsyncSession,
+    couple: Couple,
+    current_user: User,
+    members: list[User] | None = None,
+) -> dict[str, Any]:
+    if members is None:
+        members = await get_space_members(db, couple.id)
     partner = next((m for m in members if m.id != current_user.id), None)
 
     today = settings.today_local()
@@ -97,60 +112,50 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
         delta = (today - couple.relationship_start_date).days
         days_together = max(0, delta)
 
-    wishes_count = (
+    s_type = normalize_space_type(getattr(couple, "space_type", "couple"))
+
+    # Friend spaces hide "dreams", so exclude them from the wishlist counter
+    wishes_conds = [
+        WishlistItem.couple_id == couple.id,
+        WishlistItem.is_gifted.is_(False),
+    ]
+    if s_type == "friend":
+        wishes_conds.append(WishlistItem.category != "dreams")
+
+    counts_row = (
         await db.execute(
-            select(func.count(WishlistItem.id)).where(
-                WishlistItem.couple_id == couple.id,
-                WishlistItem.is_gifted.is_(False),
+            select(
+                select(func.count(WishlistItem.id)).where(*wishes_conds).scalar_subquery(),
+                select(func.count(TodoItem.id))
+                .where(TodoItem.couple_id == couple.id, TodoItem.is_done.is_(False))
+                .scalar_subquery(),
+                select(func.count(ShoppingItem.id))
+                .where(ShoppingItem.couple_id == couple.id, ShoppingItem.is_bought.is_(False))
+                .scalar_subquery(),
+                select(func.count(CravingItem.id))
+                .where(CravingItem.couple_id == couple.id, CravingItem.is_fulfilled.is_(False))
+                .scalar_subquery(),
+                select(func.count(ImportantDate.id))
+                .where(ImportantDate.couple_id == couple.id)
+                .scalar_subquery(),
+                select(func.count(PlaceItem.id))
+                .where(PlaceItem.couple_id == couple.id, PlaceItem.is_visited.is_(False))
+                .scalar_subquery(),
             )
         )
-    ).scalar_one()
+    ).one()
 
-    open_todos_count = (
-        await db.execute(
-            select(func.count(TodoItem.id)).where(
-                TodoItem.couple_id == couple.id,
-                TodoItem.is_done.is_(False),
-            )
-        )
-    ).scalar_one()
-
-    open_shopping_count = (
-        await db.execute(
-            select(func.count(ShoppingItem.id)).where(
-                ShoppingItem.couple_id == couple.id,
-                ShoppingItem.is_bought.is_(False),
-            )
-        )
-    ).scalar_one()
-
-    open_cravings_count = (
-        await db.execute(
-            select(func.count(CravingItem.id)).where(
-                CravingItem.couple_id == couple.id,
-                CravingItem.is_fulfilled.is_(False),
-            )
-        )
-    ).scalar_one()
-
-    dates_count = (
-        await db.execute(
-            select(func.count(ImportantDate.id)).where(ImportantDate.couple_id == couple.id)
-        )
-    ).scalar_one()
-
-    places_count = (
-        await db.execute(
-            select(func.count(PlaceItem.id)).where(
-                PlaceItem.couple_id == couple.id,
-                PlaceItem.is_visited.is_(False),
-            )
-        )
-    ).scalar_one()
+    (
+        wishes_count,
+        open_todos_count,
+        open_shopping_count,
+        open_cravings_count,
+        dates_count,
+        places_count,
+    ) = (int(v or 0) for v in counts_row)
 
     bot_username = settings.bot_username
     invite_link = f"https://t.me/{bot_username}?start=invite_{couple.invite_code}" if bot_username else None
-    s_type = normalize_space_type(getattr(couple, "space_type", "couple"))
 
     return {
         "id": couple.id,
@@ -181,16 +186,79 @@ async def serialize_couple(db: AsyncSession, couple: Couple, current_user: User)
     }
 
 
-async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[dict[str, Any]]:
-    """Serialize compact switcher summaries for every space the user belongs to."""
+async def load_user_spaces_bundle(
+    db: AsyncSession,
+    current_user: User,
+) -> tuple[
+    list[Couple],
+    list[dict[str, Any]],
+    dict[int, list[User]],
+    dict[int, Pet],
+    dict[int, tuple[int, set[date], set[date]]],
+]:
+    """Batch-load all user spaces, members, pets, and streaks in constant SQL queries (zero N+1)."""
     spaces = await get_user_spaces(db, current_user.id)
+    if not spaces:
+        return [], [], {}, {}, {}
+
+    space_ids = [sp.id for sp in spaces]
     today = settings.today_local()
+
+    # 1. Batch-load all members for all spaces
+    mem_res = await db.execute(
+        select(CoupleMember.couple_id, User)
+        .join(User, User.id == CoupleMember.user_id)
+        .where(CoupleMember.couple_id.in_(space_ids))
+        .order_by(CoupleMember.id.asc())
+    )
+    members_by_couple: dict[int, list[User]] = {sid: [] for sid in space_ids}
+    for cid, u in mem_res.all():
+        members_by_couple.setdefault(cid, []).append(u)
+
+    # 2. Batch-load all pets (lazily creating any missing pet)
+    pet_res = await db.execute(select(Pet).where(Pet.couple_id.in_(space_ids)))
+    pets_by_couple: dict[int, Pet] = {p.couple_id: p for p in pet_res.scalars().all()}
+    for sid in space_ids:
+        if sid not in pets_by_couple:
+            pets_by_couple[sid] = await get_or_create_pet(db, sid)
+
+    pet_ids = [p.id for p in pets_by_couple.values()]
+
+    # 3 & 4. Batch-load completed synergy days & streak freezes for all pets
+    fed_by_pet: dict[int, set[date]] = {pid: set() for pid in pet_ids}
+    frozen_by_pet: dict[int, set[date]] = {pid: set() for pid in pet_ids}
+    if pet_ids:
+        syn_res = await db.execute(
+            select(PetDailySynergy.pet_id, PetDailySynergy.feed_date).where(
+                PetDailySynergy.pet_id.in_(pet_ids),
+                PetDailySynergy.bonus_awarded.is_(True),
+            )
+        )
+        for pid, fdate in syn_res.all():
+            fed_by_pet.setdefault(pid, set()).add(fdate)
+
+        frz_res = await db.execute(
+            select(PetStreakFreeze.pet_id, PetStreakFreeze.freeze_date).where(
+                PetStreakFreeze.pet_id.in_(pet_ids)
+            )
+        )
+        for pid, frz_date in frz_res.all():
+            frozen_by_pet.setdefault(pid, set()).add(frz_date)
+
+    me_serialized = serialize_user(current_user)
+    streak_info_by_pet: dict[int, tuple[int, set[date], set[date]]] = {}
     out: list[dict[str, Any]] = []
+
     for sp in spaces:
-        members = await get_space_members(db, sp.id)
+        members = members_by_couple.get(sp.id, [])
         partner = next((m for m in members if m.id != current_user.id), None)
-        pet = await get_or_create_pet(db, sp.id)
-        streak, _, _ = await recalculate_pet_streak(db, pet, today)
+        pet = pets_by_couple[sp.id]
+        fed_days = fed_by_pet.get(pet.id, set())
+        frozen_days = frozen_by_pet.get(pet.id, set())
+        streak, latest_covered = compute_streak_from_days(fed_days, frozen_days, today)
+        await sync_pet_streak_fields(db, pet, streak, latest_covered)
+        streak_info_by_pet[pet.id] = (streak, fed_days, frozen_days)
+
         s_type = normalize_space_type(getattr(sp, "space_type", "couple"))
         out.append(
             {
@@ -202,7 +270,7 @@ async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[di
                 "theme": sp.theme if getattr(sp, "theme", None) in VALID_THEMES else "pearl_rose",
                 "is_active": current_user.couple_id == sp.id,
                 "is_complete": len(members) >= 2,
-                "me": serialize_user(current_user),
+                "me": me_serialized,
                 "partner": serialize_user(partner) if partner else None,
                 "pet_name": pet.name,
                 "pet_species": pet.species,
@@ -210,7 +278,14 @@ async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[di
                 "streak_days": streak,
             }
         )
-    return out
+
+    return spaces, out, members_by_couple, pets_by_couple, streak_info_by_pet
+
+
+async def serialize_user_spaces(db: AsyncSession, current_user: User) -> list[dict[str, Any]]:
+    """Serialize compact switcher summaries for every space the user belongs to."""
+    _, serialized, _, _, _ = await load_user_spaces_bundle(db, current_user)
+    return serialized
 
 
 def compute_date_countdown(event_date: date, is_recurring: bool, today: date) -> dict[str, Any]:

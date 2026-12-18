@@ -13,7 +13,8 @@ from app.api.common import require_couple
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
-from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.couple_service import get_space_members
+from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import (
     SCENE_META,
     SPECIES_META,
@@ -50,7 +51,8 @@ async def get_pet(
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
     pet_data = await serialize_pet_state(db, couple, current_user)
-    await db.commit()
+    if db.new or db.dirty or db.deleted:
+        await db.commit()
     return {"pet": pet_data}
 
 
@@ -182,10 +184,11 @@ async def update_pet(
             scene_changed = True
 
     await db.commit()
-    state = await serialize_pet_state(db, couple, current_user)
+    members = await get_space_members(db, couple.id)
+    state = await serialize_pet_state(db, couple, current_user, members=members, pet=pet)
 
     if species_changed or scene_changed:
-        partner = next((m for m in couple.members if m.id != current_user.id), None)
+        partner = next((m for m in members if m.id != current_user.id), None)
         if partner is not None:
             pet_icons = {"hedgehog": "🦔", "bear": "🐻", "cat": "🐱", "dog": "🐶"}
             changes = []

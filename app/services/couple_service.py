@@ -118,7 +118,7 @@ async def create_couple_for_user(
     )
     user.couple_id = couple.id
     await db.commit()
-    await db.refresh(couple, attribute_names=["members"])
+    await db.refresh(couple)
     return couple
 
 
@@ -153,7 +153,6 @@ async def join_couple_by_code(
         couple.name = f"{partner.display_name} & {user.display_name}"[:128]
 
     await db.commit()
-    await db.refresh(couple, attribute_names=["members"])
 
     if partner is not None:
         body = f"🎉 {user.display_name} присоединился(ась) к пространству! Заходите заботиться о питомце 🦔"
@@ -183,7 +182,6 @@ async def switch_active_space(db: AsyncSession, user: User, couple_id: int) -> C
 
     user.couple_id = couple.id
     await db.commit()
-    await db.refresh(couple, attribute_names=["members"])
     return couple
 
 

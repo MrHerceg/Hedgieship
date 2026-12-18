@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import mimetypes
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -62,7 +62,7 @@ def create_app() -> FastAPI:
     application.mount("/static", CachedStaticFiles(directory=str(settings.static_dir)), name="static")
     application.mount("/uploads", CachedStaticFiles(directory=str(settings.uploads_dir)), name="uploads")
 
-    @application.get("/health")
+    @application.api_route("/health", methods=["GET", "HEAD"])
     async def health() -> dict[str, str]:
         return {
             "status": "ok",
@@ -70,7 +70,11 @@ def create_app() -> FastAPI:
             "webapp_url": settings.webapp_url,
         }
 
-    @application.get("/", include_in_schema=False)
+    @application.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def favicon() -> Response:
+        return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
+
+    @application.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_spa() -> FileResponse:
         return FileResponse(
             settings.static_dir / "index.html",

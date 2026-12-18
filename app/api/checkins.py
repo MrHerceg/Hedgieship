@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import require_couple
@@ -21,7 +22,8 @@ from app.services.checkin_logic import (
     get_week_start,
     validate_answers,
 )
-from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.couple_service import get_space_members
+from app.services.notifier import format_space_notification, send_telegram_message
 
 router = APIRouter(prefix="/checkins", tags=["checkins"])
 
@@ -55,37 +57,32 @@ async def submit_current_week_checkin(
 
     today = settings.today_local()
     ws = get_week_start(today)
-
-    existing_res = await db.execute(
-        select(WeeklyCheckin).where(
-            WeeklyCheckin.couple_id == couple.id,
-            WeeklyCheckin.user_id == current_user.id,
-            WeeklyCheckin.week_start == ws,
-        )
-    )
-    entry = existing_res.scalar_one_or_none()
-    is_first_submission = entry is None
     cleaned_note = body.note.strip()[:400] if body.note else None
+    answers_payload = json.dumps(cleaned_answers, ensure_ascii=False)
 
-    if entry is None:
-        entry = WeeklyCheckin(
+    # Atomic MySQL upsert: rowcount == 1 iff newly inserted (first submission)
+    ins_res = await db.execute(
+        mysql_insert(WeeklyCheckin)
+        .values(
             couple_id=couple.id,
             user_id=current_user.id,
             week_start=ws,
-            answers_json=json.dumps(cleaned_answers, ensure_ascii=False),
+            answers_json=answers_payload,
             avg_score=avg_score,
             note=cleaned_note,
         )
-        db.add(entry)
-    else:
-        entry.answers_json = json.dumps(cleaned_answers, ensure_ascii=False)
-        entry.avg_score = avg_score
-        entry.note = cleaned_note
-
+        .on_duplicate_key_update(
+            answers_json=answers_payload,
+            avg_score=avg_score,
+            note=cleaned_note,
+        )
+    )
+    is_first_submission = ins_res.rowcount == 1
     await db.commit()
 
     overview = await build_checkins_overview(db, couple, current_user)
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
 
     if partner is not None and is_first_submission:
         week_lbl = format_week_range(ws)

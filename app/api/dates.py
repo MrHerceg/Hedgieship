@@ -15,7 +15,8 @@ from app.auth import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models import ImportantDate, User
-from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.couple_service import get_space_members
+from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import format_date_ru
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
@@ -106,7 +107,8 @@ async def create_date(
     data = _serialize_date(item, settings.today_local())
     data.pop("_sort", None)
 
-    partner = next((m for m in couple.members if m.id != current_user.id), None)
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
     if partner is not None:
         date_str = f"{format_date_ru(item.event_date)} {item.event_date.year}"
         recur_str = "ежегодно" if item.is_recurring else "разово"

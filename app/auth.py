@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -16,8 +18,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database import get_db
+from app.database import async_session_factory, get_db
 from app.models import User
+
+logger = logging.getLogger("hedgieship.auth")
+_avatar_refresh_in_flight: set[int] = set()
 
 
 def verify_telegram_init_data(init_data: str, bot_token: str) -> dict[str, Any]:
@@ -59,13 +64,13 @@ def verify_telegram_init_data(init_data: str, bot_token: str) -> dict[str, Any]:
     return user_payload
 
 
-async def fetch_telegram_avatar_file_id(telegram_id: int) -> str | None:
+async def fetch_telegram_avatar_file_id(telegram_id: int, timeout: float = 3.5) -> str | None:
     """Fetch the user's latest Telegram profile photo file_id via Bot API."""
     if not settings.bot_token or telegram_id < 10000:
         return None
     url = f"https://api.telegram.org/bot{settings.bot_token}/getUserProfilePhotos"
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(url, params={"user_id": telegram_id, "limit": 1})
             if resp.status_code != 200:
                 return None
@@ -79,6 +84,47 @@ async def fetch_telegram_avatar_file_id(telegram_id: int) -> str | None:
     except Exception:
         return None
     return None
+
+
+async def _refresh_avatar_background(telegram_id: int) -> None:
+    """Refresh Telegram profile photo file_id off the critical request path."""
+    if telegram_id in _avatar_refresh_in_flight:
+        return
+    _avatar_refresh_in_flight.add(telegram_id)
+    try:
+        file_id = await fetch_telegram_avatar_file_id(telegram_id, timeout=5.0)
+        now = datetime.utcnow()
+        changed = False
+        async with async_session_factory() as db:
+            res = await db.execute(select(User).where(User.telegram_id == telegram_id))
+            user = res.scalar_one_or_none()
+            if user is None:
+                return
+            if file_id and user.avatar_file_id != file_id:
+                user.avatar_file_id = file_id
+                changed = True
+            user.avatar_checked_at = now
+            await db.commit()
+        if changed:
+            try:
+                from app.api.me import invalidate_avatar_cache
+
+                invalidate_avatar_cache(telegram_id)
+            except Exception:
+                pass
+    except Exception as exc:
+        logger.debug("Background avatar refresh failed for %s: %s", telegram_id, exc)
+    finally:
+        _avatar_refresh_in_flight.discard(telegram_id)
+
+
+def _schedule_avatar_refresh(telegram_id: int) -> None:
+    if telegram_id < 10000 or not settings.bot_token or telegram_id in _avatar_refresh_in_flight:
+        return
+    try:
+        asyncio.create_task(_refresh_avatar_background(telegram_id))
+    except RuntimeError:
+        pass
 
 
 async def upsert_telegram_user(
@@ -120,19 +166,20 @@ async def upsert_telegram_user(
         if dirty:
             await db.flush()
 
-    if refresh_avatar and (
-        user.avatar_checked_at is None or (now - user.avatar_checked_at) > timedelta(hours=12)
-    ):
-        file_id = await fetch_telegram_avatar_file_id(telegram_id)
-        if file_id:
-            user.avatar_file_id = file_id
-        user.avatar_checked_at = now
-        await db.flush()
-        dirty = True
+    if refresh_avatar:
+        if user.avatar_checked_at is None:
+            file_id = await fetch_telegram_avatar_file_id(telegram_id, timeout=3.0)
+            if file_id:
+                user.avatar_file_id = file_id
+            user.avatar_checked_at = now
+            await db.flush()
+            dirty = True
+        elif (now - user.avatar_checked_at) > timedelta(hours=12):
+            # Never stall an interactive API call waiting for Telegram Bot API
+            _schedule_avatar_refresh(telegram_id)
 
     if dirty:
         await db.commit()
-        await db.refresh(user)
     return user
 
 

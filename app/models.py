@@ -53,10 +53,10 @@ class Couple(Base):
     members: Mapped[list[User]] = relationship(
         "User",
         secondary="couple_members",
-        lazy="selectin",
+        lazy="noload",
         passive_deletes=True,
     )
-    pet: Mapped[Pet | None] = relationship("Pet", back_populates="couple", uselist=False, lazy="selectin")
+    pet: Mapped[Pet | None] = relationship("Pet", back_populates="couple", uselist=False, lazy="noload")
 
 
 class User(Base):
@@ -79,7 +79,7 @@ class User(Base):
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    couple: Mapped[Couple | None] = relationship("Couple", foreign_keys=[couple_id], lazy="selectin")
+    couple: Mapped[Couple | None] = relationship("Couple", foreign_keys=[couple_id], lazy="noload")
 
     @property
     def display_name(self) -> str:
