@@ -3317,19 +3317,22 @@ input[type="time"].field-input {
 
 .scale-circles-grid {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 310px;
+  margin: 2px auto 0;
 }
 
 .scale-circle-btn {
-  aspect-ratio: 1 / 1;
-  min-height: 28px;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
   border-radius: 50%;
   border: 1.5px solid var(--border-strong);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font-family: "Nunito", sans-serif;
-  font-size: 12.5px;
+  font-size: 16px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -3352,10 +3355,15 @@ input[type="time"].field-input {
 .scale-anchors {
   display: flex;
   justify-content: space-between;
-  margin-top: 7px;
+  gap: 12px;
+  margin-top: 9px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.scale-anchors span:last-child {
+  text-align: right;
 }
 
 /* Unlocked comparison cards */

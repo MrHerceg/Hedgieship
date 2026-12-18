@@ -2122,7 +2122,7 @@
                             ? `Ваши ответы сохранены, ждём ${esc(couple.partner ? couple.partner.display_name : "партнёра")}`
                             : state.checkinBrief.partner_completed
                               ? `${esc(couple.partner ? couple.partner.display_name : "Партнёр")} уже прошёл(а) опрос`
-                              : "10 вопросов от 1 до 10 о вашей неделе и графики"
+                              : "10 вопросов от 1 до 5 о вашей неделе и графики"
                       }
                     </div>
                   </div>
@@ -4906,7 +4906,7 @@
           const myVal = cw.my_answers ? cw.my_answers[q.key] : 0;
           const pVal = cw.partner_answers ? cw.partner_answers[q.key] : 0;
           const diff = Math.abs(myVal - pVal);
-          const diffClass = diff === 0 ? "match" : diff >= 3 ? "gap" : "";
+          const diffClass = diff === 0 ? "match" : diff >= 2 ? "gap" : "";
           const diffText = diff === 0 ? "Совпали" : `Разница ${diff}`;
           return `
             <div class="card compare-row-card">
@@ -4984,7 +4984,7 @@
             как оба партнёра пройдут опрос.
           </p>
           <div style="margin-top: 14px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
-            <span class="chart-score-pill me">Твоя средняя оценка: ${cw.my_avg.toFixed(1)} / 10</span>
+            <span class="chart-score-pill me">Твоя средняя оценка: ${cw.my_avg.toFixed(1)} / 5</span>
           </div>
           <button type="button" class="btn btn-soft btn-sm" style="margin-top: 14px;" id="btn-edit-my-checkin">
             ${ICONS.edit}
@@ -4999,15 +4999,16 @@
       `;
     }
 
-    // Mode C: Survey Form (10 questions with 1-10 circles!)
+    // Mode C: Survey Form (10 questions with 1-5 circles!)
+    const scaleMax = Number(data.scale_max) || 5;
     const draft = state.checkinDraft || {};
-    const answeredCount = questions.filter((q) => Number(draft[q.key]) >= 1 && Number(draft[q.key]) <= 10).length;
+    const answeredCount = questions.filter((q) => Number(draft[q.key]) >= 1 && Number(draft[q.key]) <= scaleMax).length;
     const progressPct = Math.round((answeredCount / Math.max(1, questions.length)) * 100);
 
     const questionsHtml = questions
       .map((q, idx) => {
         const picked = Number(draft[q.key] || 0);
-        const circlesHtml = Array.from({ length: 10 }, (_, i) => {
+        const circlesHtml = Array.from({ length: scaleMax }, (_, i) => {
           const num = i + 1;
           return `
             <button
@@ -5015,7 +5016,7 @@
               class="scale-circle-btn ${picked === num ? "selected" : ""}"
               data-q-key="${esc(q.key)}"
               data-q-val="${num}"
-              aria-label="Оценка ${num} из 10"
+              aria-label="Оценка ${num} из ${scaleMax}"
             >${num}</button>`;
         }).join("");
 
@@ -5027,8 +5028,8 @@
             </div>
             <div class="scale-circles-grid">${circlesHtml}</div>
             <div class="scale-anchors">
-              <span>1 — совсем нет</span>
-              <span>10 — полностью</span>
+              <span>${esc(q.low || "1 — совсем нет")}</span>
+              <span>${esc(q.high || `${scaleMax} — полностью`)}</span>
             </div>
           </div>`;
       })
@@ -5189,7 +5190,7 @@
   }
 
   function buildDualLineChartSVG(points, selectedIdx) {
-    // Responsive dual-line SVG chart (scale strictly 1..10, theme-adaptive via CSS variables)
+    // Responsive dual-line SVG chart (scale strictly 1..5, theme-adaptive via CSS variables)
     const W = 340;
     const H = 206;
     const padL = 28;
@@ -5205,11 +5206,11 @@
       return padL + (idx / (n - 1)) * plotW;
     };
     const yOf = (val) => {
-      const clamped = Math.max(1, Math.min(10, Number(val)));
-      return padT + ((10 - clamped) / 9) * plotH;
+      const clamped = Math.max(1, Math.min(5, Number(val)));
+      return padT + ((5 - clamped) / 4) * plotH;
     };
 
-    const yTicks = [10, 8, 6, 4, 2, 1];
+    const yTicks = [5, 4, 3, 2, 1];
     const gridHtml = yTicks
       .map((tick) => {
         const y = yOf(tick).toFixed(1);
@@ -5306,7 +5307,7 @@
           <div class="empty-state-icon">${ICONS.chartLine}</div>
           <h3 class="empty-state-title">Графики откроются после первого общего опроса</h3>
           <p class="empty-state-desc">
-            Когда оба партнёра ответят на 10 вопросов этой недели, здесь появятся две линии сравнения по шкале от 1 до 10.
+            Когда оба партнёра ответят на 10 вопросов этой недели, здесь появятся две линии сравнения по шкале от 1 до 5.
           </p>
           <button type="button" class="btn btn-primary btn-sm" style="margin-top: 14px;" id="btn-empty-go-survey">
             Перейти к опросу
@@ -5338,10 +5339,10 @@
             <p class="chart-inspector-sub">${esc(cur.subtitle)}</p>
             <div class="chart-inspector-scores">
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <span class="chart-score-pill me">${esc(data.me_name)}: ${cur.me}/10</span>
-                <span class="chart-score-pill partner">${esc(partnerName)}: ${cur.partner}/10</span>
+                <span class="chart-score-pill me">${esc(data.me_name)}: ${cur.me}/5</span>
+                <span class="chart-score-pill partner">${esc(partnerName)}: ${cur.partner}/5</span>
               </div>
-              <span class="compare-diff-pill ${diff === 0 ? "match" : diff >= 3 ? "gap" : ""}">
+              <span class="compare-diff-pill ${diff === 0 ? "match" : diff >= 2 ? "gap" : ""}">
                 ${diff === 0 ? "Совпали" : `Разница: ${diff}`}
               </span>
             </div>

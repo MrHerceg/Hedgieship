@@ -14,56 +14,78 @@ from app.config import settings
 from app.models import Couple, User, WeeklyCheckin
 from app.services.couple_service import get_space_members
 
+SCALE_MAX = 5
+
 CHECKIN_QUESTIONS: list[dict[str, str]] = [
     {
-        "key": "heard",
-        "short": "Услышанность",
-        "text": "Насколько вы чувствовали себя услышанным(ой) на этой неделе?",
+        "key": "attention",
+        "short": "Внимание",
+        "text": "Хватало ли тебе на этой неделе моего внимания и живого интереса к твоей жизни?",
+        "low": "1 — почти не хватало",
+        "high": "5 — полностью хватало",
     },
     {
-        "key": "conflicts",
-        "short": "Разногласия",
-        "text": "Насколько бережно разрешились разногласия, если они возникали?",
+        "key": "understanding",
+        "short": "Понимание",
+        "text": "Чувствовал(а) ли ты, что тебя действительно слышат и понимают, без спешки и обесценивания?",
+        "low": "1 — совсем нет",
+        "high": "5 — полностью",
     },
     {
-        "key": "gratitude",
-        "short": "Благодарность",
-        "text": "Насколько вы благодарны партнёру за эту неделю?",
+        "key": "openness",
+        "short": "Обиды",
+        "text": "Легко ли тебе сейчас на душе — не осталось ли за эту неделю невысказанных обид или раздражения?",
+        "low": "1 — накопилось внутри",
+        "high": "5 — на душе легко",
     },
     {
-        "key": "time",
-        "short": "Время вместе",
-        "text": "Насколько вы довольны временем, которое вы провели вместе?",
+        "key": "support",
+        "short": "Поддержка",
+        "text": "Чувствовал(а) ли ты мою опору и заботу в моменты усталости, стресса или сложных дел?",
+        "low": "1 — не хватало опоры",
+        "high": "5 — полная поддержка",
     },
     {
-        "key": "care",
-        "short": "Забота",
-        "text": "Насколько вы чувствовали заботу и поддержку от партнёра?",
+        "key": "quality_time",
+        "short": "Время вдвоём",
+        "text": "Доволен(а) ли ты тем, как мы провели время вдвоём — по-настоящему вместе, а не просто в телефонах рядом?",
+        "low": "1 — почти не было",
+        "high": "5 — провели отлично",
     },
     {
-        "key": "intimacy",
-        "short": "Близость",
-        "text": "Насколько эмоционально близкими вы ощущали себя на этой неделе?",
+        "key": "affection",
+        "short": "Нежность",
+        "text": "Хватало ли тебе на этой неделе объятий, ласки, романтики и физической близости?",
+        "low": "1 — сильно не хватало",
+        "high": "5 — более чем достаточно",
     },
     {
-        "key": "honesty",
-        "short": "Открытость",
-        "text": "Насколько легко вам было открыто говорить о своих чувствах?",
+        "key": "boundaries",
+        "short": "Границы",
+        "text": "Удавалось ли сохранять комфортный баланс между «мы» и личным пространством для отдыха наедине с собой?",
+        "low": "1 — не хватало воздуха",
+        "high": "5 — комфортный баланс",
     },
     {
-        "key": "fun",
-        "short": "Радость",
-        "text": "Сколько радости, лёгкости и тёплых моментов было между вами?",
+        "key": "chores",
+        "short": "Быт и нагрузка",
+        "text": "Честно ли распределялись бытовые дела, заботы и ответственность — без ощущения, что всё на одном человеке?",
+        "low": "1 — сильный перекос",
+        "high": "5 — честно и слаженно",
     },
     {
-        "key": "teamwork",
+        "key": "trust",
+        "short": "Доверие",
+        "text": "Чувствовал(а) ли ты рядом со мной спокойствие, надёжность и уверенность в наших отношениях?",
+        "low": "1 — была тревога",
+        "high": "5 — полное спокойствие",
+    },
+    {
+        "key": "team",
         "short": "Команда",
-        "text": "Насколько слаженно вы справлялись с бытом и общими делами?",
-    },
-    {
-        "key": "harmony",
-        "short": "Гармония",
-        "text": "Насколько гармоничной и счастливой ощущалась эта неделя в паре?",
+        "text": "Если оценить неделю целиком: было ли между нами тепло, лёгкость и ощущение, что мы одна команда?",
+        "low": "1 — далась тяжело",
+        "high": "5 — очень тёплая неделя",
     },
 ]
 
@@ -120,8 +142,8 @@ def validate_answers(answers: dict[str, int]) -> tuple[dict[str, int], Decimal]:
         if key not in answers:
             raise ValueError("Ответьте на все 10 вопросов еженедельного опроса")
         val = int(answers[key])
-        if val < 1 or val > 10:
-            raise ValueError("Оценка каждого вопроса должна быть от 1 до 10")
+        if val < 1 or val > SCALE_MAX:
+            raise ValueError(f"Оценка каждого вопроса должна быть от 1 до {SCALE_MAX}")
         cleaned[key] = val
     avg = Decimal(sum(cleaned.values())) / Decimal(len(QUESTION_KEYS))
     return cleaned, avg.quantize(Decimal("0.01"))
@@ -168,8 +190,13 @@ async def build_checkins_overview(
 
         avg_diff: float | None = None
         if both_done and my_answers and partner_answers:
-            diffs = [abs(my_answers[k] - partner_answers[k]) for k in QUESTION_KEYS]
-            avg_diff = round(sum(diffs) / len(diffs), 2)
+            diffs = [
+                abs(my_answers[k] - partner_answers[k])
+                for k in QUESTION_KEYS
+                if k in my_answers and k in partner_answers
+            ]
+            if diffs:
+                avg_diff = round(sum(diffs) / len(diffs), 2)
 
         return {
             "week_start": ws.isoformat(),
@@ -212,6 +239,7 @@ async def build_checkins_overview(
     ]
 
     return {
+        "scale_max": SCALE_MAX,
         "questions": CHECKIN_QUESTIONS,
         "me_name": current_user.display_name,
         "partner_name": partner.display_name if partner else None,
