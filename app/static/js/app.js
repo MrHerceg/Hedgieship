@@ -2475,11 +2475,20 @@
     const sprite = document.getElementById("pet-sprite-img");
     if (sprite && sprite.getAttribute("src") !== pet.image_url) {
       sprite.setAttribute("src", pet.image_url);
+      const tapRig = document.getElementById("pet-tap-rig");
       const blinkEl = document.getElementById("pet-blink-img");
       const nextBlink = getPetBlinkUrl(pet.image_url);
       if (blinkEl) {
         if (nextBlink) blinkEl.setAttribute("src", nextBlink);
         else blinkEl.remove();
+      } else if (nextBlink && tapRig) {
+        const img = document.createElement("img");
+        img.src = nextBlink;
+        img.alt = "";
+        img.id = "pet-blink-img";
+        img.className = "pet-blink-layer";
+        img.setAttribute("aria-hidden", "true");
+        tapRig.appendChild(img);
       }
     }
 
@@ -2733,11 +2742,48 @@
     );
   }
 
+  function getSpeciesProgressEntry(pet, speciesId) {
+    const list = pet && Array.isArray(pet.species_progress) ? pet.species_progress : [];
+    const found = list.find((item) => item.species === speciesId);
+    if (found) return found;
+    const catMeta = PET_CATALOG.find((p) => p.id === speciesId) || PET_CATALOG[0];
+    const isAct = Boolean(pet && pet.species === catMeta.id);
+    const lvl = isAct ? Number(pet.level || 1) : 1;
+    const xp = isAct ? Number(pet.xp || 0) : 0;
+    const xpNeeded = isAct ? Number(pet.xp_needed || 40) : 40;
+    const disp = isAct ? pet.display_stage || pet.stage || "baby" : "baby";
+    const stageMeta = [
+      { key: "baby", label: "Малыш", min_level: 1 },
+      { key: "teen", label: "Подросток", min_level: 3 },
+      { key: "adult", label: "Взрослый", min_level: 6 },
+    ];
+    return {
+      species: catMeta.id,
+      label: catMeta.label,
+      description: catMeta.sub,
+      is_active: isAct,
+      level: lvl,
+      xp,
+      xp_needed: xpNeeded,
+      total_xp: isAct ? Number(pet.total_xp || 0) : 0,
+      display_stage: disp,
+      display_stage_label: (stageMeta.find((s) => s.key === disp) || stageMeta[0]).label,
+      max_stage: lvl <= 2 ? "baby" : lvl <= 5 ? "teen" : "adult",
+      unlocked_stages: stageMeta.filter((s) => lvl >= s.min_level).map((s) => s.key),
+      image_url: `/static/assets/pets/${catMeta.id}_${disp}.webp`,
+      stages: stageMeta.map((s) => ({
+        ...s,
+        unlocked: lvl >= s.min_level,
+        is_selected: s.key === disp,
+        image_url: `/static/assets/pets/${catMeta.id}_${s.key}.webp`,
+      })),
+    };
+  }
+
   function openPetCustomizeSheet(initialTab = "pets") {
     const pet = state.pet;
     if (!pet) return;
     let activeTab = initialTab === "scenes" ? "scenes" : "pets";
-    const stage = pet.stage || "baby";
 
     openSheet(
       `
@@ -2770,7 +2816,6 @@
 
         function renderStudioBody() {
           const curPet = state.pet || pet;
-          const curStage = curPet.stage || stage;
           const curScene = curPet.scene || "none";
 
           panel.querySelectorAll("[data-studio-tab]").forEach((b) => {
@@ -2780,45 +2825,38 @@
           if (activeTab === "pets") {
             body.innerHTML = `
               <p style="margin: 0 0 6px; font-size: 13px; color: var(--text-secondary);">
-                Уровень, опыт и огонёк активности сохраняются при смене питомца.
+                У каждого питомца свой уровень и взросление, а огонёк активности общий. Нажмите на питомца, чтобы выбрать его или настроить возраст.
               </p>
               <div class="pet-studio-grid">
                 ${PET_CATALOG.map((p) => {
+                  const prog = getSpeciesProgressEntry(curPet, p.id);
                   const isActive = curPet.species === p.id;
                   return `
-                    <button type="button" class="pet-studio-card ${isActive ? "selected" : ""}" data-pick-studio-pet="${p.id}">
+                    <button type="button" class="pet-studio-card ${isActive ? "selected" : ""}" data-open-studio-pet="${p.id}">
                       <div class="pet-studio-thumb is-pet">
-                        <img src="/static/assets/pets/${p.id}_${curStage}.webp" alt="${esc(p.label)}" />
+                        <span class="pet-studio-lvl-pill ${prog.level > 1 ? "leveled" : ""}">Ур. ${prog.level}</span>
+                        <img src="${esc(prog.image_url)}" alt="${esc(p.label)}" />
                       </div>
                       <div class="pet-studio-card-body">
                         <div class="pet-studio-card-title">${esc(p.label)}</div>
                         <div class="pet-studio-card-state ${isActive ? "active" : ""}">
-                          ${isActive ? `<span class="pet-studio-dot"></span><span>Выбран</span>` : `<span>${esc(p.sub)}</span>`}
+                          ${
+                            isActive
+                              ? `<span class="pet-studio-dot"></span><span>Выбран · ${esc(prog.display_stage_label)}</span>`
+                              : `<span>${esc(prog.display_stage_label)} · Настроить</span>`
+                          }
                         </div>
                       </div>
                     </button>`;
                 }).join("")}
               </div>`;
 
-            body.querySelectorAll("[data-pick-studio-pet]").forEach((btn) => {
-              btn.addEventListener("click", async () => {
-                const sp = btn.getAttribute("data-pick-studio-pet");
-                if (!sp || sp === state.pet.species) return;
+            body.querySelectorAll("[data-open-studio-pet]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const sp = btn.getAttribute("data-open-studio-pet");
+                if (!sp) return;
                 haptic("select");
-                btn.disabled = true;
-                try {
-                  const res = await API.updatePet({ species: sp });
-                  state.pet = res.pet;
-                  syncActiveSpacePetInState(res.pet);
-                  preloadSpaceAvatars(null, null, res.pet);
-                  renderStudioBody();
-                  if (state.activeTab === "us") renderUsView();
-                  haptic("notify", "success");
-                  showToast(`Питомец: ${res.pet.species_label}`, true);
-                } catch (err) {
-                  showToast(err.message);
-                  btn.disabled = false;
-                }
+                openPetSpeciesSheet(sp);
               });
             });
           } else {
@@ -2926,6 +2964,176 @@
         renderStudioBody();
       }
     );
+  }
+
+  function openPetSpeciesSheet(speciesId) {
+    const pet = state.pet;
+    if (!pet) return;
+    let prog = getSpeciesProgressEntry(pet, speciesId);
+    let previewStage = prog.display_stage || "baby";
+    let savingStage = false;
+
+    function buildContent() {
+      const curPet = state.pet || pet;
+      prog = getSpeciesProgressEntry(curPet, speciesId);
+      const isActive = curPet.species === prog.species;
+      const stageObj = prog.stages.find((s) => s.key === previewStage) || prog.stages[0];
+      const previewImg = stageObj.image_url;
+      const blinkUrl = getPetBlinkUrl(previewImg);
+      const xpPct = Math.min(100, Math.round((prog.xp / Math.max(1, prog.xp_needed)) * 100));
+      const sceneImgUrl = curPet.scene_image_url || null;
+
+      return `
+        <div class="sheet-header">
+          <h3 class="sheet-title">${esc(prog.label)}</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+
+        <div class="pet-species-preview-stage ${sceneImgUrl ? "has-scene" : ""}">
+          ${sceneImgUrl ? `<img src="${esc(sceneImgUrl)}" alt="" class="scene-preview-bg" />` : ""}
+          ${sceneImgUrl ? renderSceneEffectsHtml(curPet.scene) : ""}
+          <span class="pet-preview-badge left">Уровень ${prog.level}</span>
+          <span class="pet-preview-badge right">${esc(stageObj.label)}</span>
+          <div class="scene-preview-pet-rig">
+            <img src="${esc(previewImg)}" alt="${esc(prog.label)}" class="scene-preview-pet" />
+            ${blinkUrl ? `<img src="${esc(blinkUrl)}" alt="" class="pet-blink-layer" aria-hidden="true" />` : ""}
+          </div>
+        </div>
+
+        <div class="pet-species-xp-box">
+          <div class="xp-label-row">
+            <span>Опыт до ${prog.level + 1} уровня</span>
+            <span class="xp-numbers">${prog.xp} / ${prog.xp_needed} XP</span>
+          </div>
+          <div class="xp-track">
+            <div class="xp-fill" style="width: ${xpPct}%;"></div>
+          </div>
+        </div>
+
+        <div class="pet-age-section">
+          <div class="pet-age-header">
+            <span class="pet-age-title">Возраст для отображения</span>
+            <span class="pet-age-count">Открыто ${prog.unlocked_stages.length} из ${prog.stages.length}</span>
+          </div>
+          <div class="pet-age-grid">
+            ${prog.stages
+              .map((st) => {
+                const isSel = st.unlocked && st.key === previewStage;
+                return `
+                  <button
+                    type="button"
+                    class="pet-age-card ${st.unlocked ? "unlocked" : "locked"} ${isSel ? "selected" : ""}"
+                    data-pick-age="${st.key}"
+                    data-age-unlocked="${st.unlocked ? "1" : "0"}"
+                    data-age-min-lvl="${st.min_level}"
+                  >
+                    <div class="pet-age-thumb">
+                      <img src="${esc(st.image_url)}" alt="${st.unlocked ? esc(st.label) : "Заблокировано"}" class="${st.unlocked ? "" : "silhouette"}" />
+                      ${st.unlocked ? "" : `<span class="pet-age-lock-badge" aria-hidden="true">${ICONS.lock}</span>`}
+                    </div>
+                    <div class="pet-age-label">${esc(st.label)}</div>
+                    <div class="pet-age-sub ${isSel ? "active" : ""}">
+                      ${!st.unlocked ? `С ${st.min_level} ур.` : isSel ? "Выбран" : "Открыт"}
+                    </div>
+                  </button>`;
+              })
+              .join("")}
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 9px;">
+          <button type="button" class="btn ${isActive ? "btn-sage" : "btn-primary"} btn-block" id="btn-apply-species" ${isActive ? "disabled" : ""}>
+            ${isActive ? `${ICONS.check}<span>Питомец выбран</span>` : `<span>Выбрать питомца</span>`}
+          </button>
+          <button type="button" class="btn btn-soft btn-block btn-sm" id="btn-back-to-pets" style="height: 40px;">
+            ${ICONS.chevronLeft}
+            <span>Ко всем питомцам</span>
+          </button>
+        </div>
+      `;
+    }
+
+    function renderInto(panel) {
+      const scrollBody = panel.querySelector(".sheet-scroll-body");
+      if (!scrollBody) return;
+      scrollBody.innerHTML = buildContent();
+
+      const closeBtn = scrollBody.querySelector("[data-close-sheet]");
+      if (closeBtn) closeBtn.addEventListener("click", () => dismissSheetAnimated());
+
+      scrollBody.querySelectorAll("[data-pick-age]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const stKey = btn.getAttribute("data-pick-age");
+          const unlocked = btn.getAttribute("data-age-unlocked") === "1";
+          const minLvl = btn.getAttribute("data-age-min-lvl") || "3";
+          if (!unlocked) {
+            haptic("notify", "warning");
+            showToast(`Откроется на ${minLvl} уровне (${prog.label})`);
+            return;
+          }
+          if (!stKey || stKey === previewStage || savingStage) return;
+          haptic("select");
+          previewStage = stKey;
+
+          const curPet = state.pet || pet;
+          if (curPet.species === prog.species) {
+            savingStage = true;
+            renderInto(panel);
+            try {
+              const res = await API.updatePet({ display_stage: stKey });
+              state.pet = res.pet;
+              syncActiveSpacePetInState(res.pet);
+              preloadSpaceAvatars(null, null, res.pet);
+              if (state.activeTab === "us") renderUsView();
+              haptic("notify", "success");
+              showToast(`Возраст: ${res.pet.display_stage_label}`);
+            } catch (err) {
+              haptic("notify", "error");
+              showToast(err.message);
+              previewStage = (state.pet && state.pet.display_stage) || "baby";
+            } finally {
+              savingStage = false;
+              renderInto(panel);
+            }
+          } else {
+            renderInto(panel);
+          }
+        });
+      });
+
+      const applyBtn = scrollBody.querySelector("#btn-apply-species");
+      if (applyBtn && !applyBtn.disabled) {
+        applyBtn.addEventListener("click", async () => {
+          applyBtn.disabled = true;
+          try {
+            const res = await API.updatePet({ species: prog.species, display_stage: previewStage });
+            state.pet = res.pet;
+            syncActiveSpacePetInState(res.pet);
+            preloadSpaceAvatars(null, null, res.pet);
+            haptic("notify", "success");
+            closeSheet();
+            if (state.activeTab === "us") renderUsView();
+            showToast(`Питомец: ${res.pet.species_label} (${res.pet.display_stage_label})`, true);
+          } catch (err) {
+            haptic("notify", "error");
+            showToast(err.message);
+            applyBtn.disabled = false;
+          }
+        });
+      }
+
+      const backBtn = scrollBody.querySelector("#btn-back-to-pets");
+      if (backBtn) {
+        backBtn.addEventListener("click", () => {
+          haptic("select");
+          openPetCustomizeSheet("pets");
+        });
+      }
+    }
+
+    openSheet(buildContent(), (panel) => {
+      renderInto(panel);
+    });
   }
 
   function openScenePreviewSheet(sceneObj) {
@@ -6821,7 +7029,7 @@
               <div class="settings-section-title">Общий питомец</div>
               <button type="button" class="btn btn-outline btn-block" id="set-open-pet">
                 ${ICONS.swap}
-                <span>${esc(pet.name)} (${esc(pet.species_label)}) — изменить</span>
+                <span>${esc(pet.name)} (${esc(pet.species_label)} · ур. ${pet.level}) — изменить</span>
               </button>
             </div>`
             : ""

@@ -202,6 +202,28 @@ async def _run_safe_migrations(conn) -> None:
             )
         )
 
+    # 10. Migrate existing pet level & XP onto each couple's currently selected species (one-time per pet)
+    await conn.execute(
+        text(
+            "INSERT IGNORE INTO pet_species_progress (pet_id, species, level, xp, total_xp, display_stage) "
+            "SELECT "
+            "  p.id, "
+            "  p.species, "
+            "  p.level, "
+            "  p.xp, "
+            "  p.total_xp, "
+            "  CASE "
+            "    WHEN p.level <= 2 THEN 'baby' "
+            "    WHEN p.level <= 5 THEN 'teen' "
+            "    ELSE 'adult' "
+            "  END "
+            "FROM pets p "
+            "WHERE NOT EXISTS ( "
+            "  SELECT 1 FROM pet_species_progress psp WHERE psp.pet_id = p.id "
+            ")"
+        )
+    )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""

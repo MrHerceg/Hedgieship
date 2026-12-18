@@ -17,6 +17,7 @@ from app.models import (
     ImportantDate,
     Pet,
     PetDailySynergy,
+    PetSpeciesProgress,
     PetStreakFreeze,
     PlaceItem,
     ShoppingItem,
@@ -224,9 +225,10 @@ async def load_user_spaces_bundle(
 
     pet_ids = [p.id for p in pets_by_couple.values()]
 
-    # 3 & 4. Batch-load completed synergy days & streak freezes for all pets
+    # 3 & 4. Batch-load completed synergy days, streak freezes, and per-species progress for all pets
     fed_by_pet: dict[int, set[date]] = {pid: set() for pid in pet_ids}
     frozen_by_pet: dict[int, set[date]] = {pid: set() for pid in pet_ids}
+    progress_by_pet_species: dict[tuple[int, str], PetSpeciesProgress] = {}
     if pet_ids:
         syn_res = await db.execute(
             select(PetDailySynergy.pet_id, PetDailySynergy.feed_date).where(
@@ -245,6 +247,12 @@ async def load_user_spaces_bundle(
         for pid, frz_date in frz_res.all():
             frozen_by_pet.setdefault(pid, set()).add(frz_date)
 
+        prog_res = await db.execute(
+            select(PetSpeciesProgress).where(PetSpeciesProgress.pet_id.in_(pet_ids))
+        )
+        for row in prog_res.scalars().all():
+            progress_by_pet_species[(row.pet_id, row.species)] = row
+
     me_serialized = serialize_user(current_user)
     streak_info_by_pet: dict[int, tuple[int, set[date], set[date]]] = {}
     out: list[dict[str, Any]] = []
@@ -258,6 +266,10 @@ async def load_user_spaces_bundle(
         streak, latest_covered = compute_streak_from_days(fed_days, frozen_days, today)
         await sync_pet_streak_fields(db, pet, streak, latest_covered)
         streak_info_by_pet[pet.id] = (streak, fed_days, frozen_days)
+
+        active_prog = progress_by_pet_species.get((pet.id, pet.species))
+        eff_level = active_prog.level if active_prog is not None else pet.level
+        eff_display_stage = active_prog.display_stage if active_prog is not None else None
 
         s_type = normalize_space_type(getattr(sp, "space_type", "couple"))
         out.append(
@@ -274,7 +286,7 @@ async def load_user_spaces_bundle(
                 "partner": serialize_user(partner) if partner else None,
                 "pet_name": pet.name,
                 "pet_species": pet.species,
-                "pet_image_url": get_pet_image_url(pet.species, pet.level),
+                "pet_image_url": get_pet_image_url(pet.species, eff_level, eff_display_stage),
                 "streak_days": streak,
             }
         )

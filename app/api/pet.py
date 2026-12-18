@@ -18,11 +18,15 @@ from app.services.notifier import format_space_notification, send_telegram_messa
 from app.services.pet_logic import (
     SCENE_META,
     SPECIES_META,
+    STAGE_META,
     VALID_SCENES,
     VALID_SPECIES,
+    VALID_STAGES,
     apply_streak_freeze,
     get_or_create_pet,
+    get_or_create_species_progress,
     get_streak_calendar,
+    get_unlocked_stages,
     process_pet_tap,
     serialize_pet_state,
 )
@@ -38,6 +42,7 @@ class UpdatePetRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     species: str | None = Field(default=None)
     scene: str | None = Field(default=None)
+    display_stage: str | None = Field(default=None)
 
 
 class FreezeDayRequest(BaseModel):
@@ -152,9 +157,10 @@ async def update_pet(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
-    pet = await get_or_create_pet(db, couple.id)
+    pet = await get_or_create_pet(db, couple.id, for_update=True)
     species_changed = False
     scene_changed = False
+    stage_changed = False
 
     if body.name is not None:
         cleaned = body.name.strip()
@@ -172,6 +178,31 @@ async def update_pet(
             pet.species = sp
             species_changed = True
 
+    active_prog = await get_or_create_species_progress(db, pet, pet.species, for_update=True)
+
+    if body.display_stage is not None:
+        st = body.display_stage.strip().lower()
+        if st not in VALID_STAGES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Неизвестный возраст питомца",
+            )
+        unlocked = get_unlocked_stages(active_prog.level)
+        if st not in unlocked:
+            meta = STAGE_META[st]
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Возраст «{meta['label']}» откроется на {meta['min_level']} уровне этого питомца",
+            )
+        if active_prog.display_stage != st:
+            active_prog.display_stage = st
+            stage_changed = True
+
+    # Keep Pet mirror columns synced to the active species
+    pet.level = active_prog.level
+    pet.xp = active_prog.xp
+    pet.total_xp = active_prog.total_xp
+
     if body.scene is not None:
         sc = body.scene.strip().lower()
         if sc not in VALID_SCENES:
@@ -187,14 +218,14 @@ async def update_pet(
     members = await get_space_members(db, couple.id)
     state = await serialize_pet_state(db, couple, current_user, members=members, pet=pet)
 
-    if species_changed or scene_changed:
+    if species_changed or scene_changed or stage_changed:
         partner = next((m for m in members if m.id != current_user.id), None)
         if partner is not None:
             pet_icons = {"hedgehog": "🦔", "bear": "🐻", "cat": "🐱", "dog": "🐶", "reindeer": "🦌"}
             changes = []
-            if species_changed:
+            if species_changed or stage_changed:
                 ic = pet_icons.get(pet.species, "🐾")
-                changes.append(f"{ic} {SPECIES_META[pet.species]['label']}")
+                changes.append(f"{ic} {SPECIES_META[pet.species]['label']} ({state['display_stage_label']})")
             if scene_changed:
                 changes.append(f"🖼 {SCENE_META[pet.scene]['label']}")
             body_msg = (

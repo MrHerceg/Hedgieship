@@ -4739,6 +4739,7 @@ input[type="time"].field-input {
 }
 
 .pet-studio-thumb {
+  position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
   background: var(--surface-soft);
@@ -4746,6 +4747,27 @@ input[type="time"].field-input {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+.pet-studio-lvl-pill {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  font-family: "Nunito", sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--text-secondary);
+}
+
+.pet-studio-lvl-pill.leveled {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-strong);
 }
 
 .pet-studio-thumb.is-pet {
@@ -4858,6 +4880,175 @@ input[type="time"].field-input {
   height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 8px 14px rgba(48, 32, 42, 0.22));
+}
+
+.pet-species-preview-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 22px;
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--surface-soft) 0%, var(--accent-soft) 100%);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.pet-preview-badge {
+  position: absolute;
+  top: 10px;
+  z-index: 3;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  font-family: "Nunito", sans-serif;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--text-primary);
+  box-shadow: 0 4px 12px rgba(60, 40, 56, 0.08);
+}
+
+.pet-preview-badge.left {
+  left: 10px;
+  color: var(--accent-strong);
+}
+
+.pet-preview-badge.right {
+  right: 10px;
+}
+
+.pet-species-xp-box {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.pet-age-section {
+  margin-bottom: 16px;
+}
+
+.pet-age-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.pet-age-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.pet-age-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.pet-age-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.pet-age-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 9px 7px 10px;
+  border-radius: 18px;
+  background: var(--surface-solid);
+  border: 1.5px solid var(--border);
+  transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pet-age-card:active {
+  transform: scale(0.96);
+}
+
+.pet-age-card.selected {
+  border-color: var(--accent);
+  background: var(--surface-solid);
+  box-shadow: 0 7px 18px var(--accent-ring);
+}
+
+.pet-age-card.locked {
+  background: var(--surface-soft);
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.pet-age-thumb {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.pet-age-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pet-age-thumb img.silhouette {
+  filter: brightness(0);
+  opacity: 0.84;
+}
+
+.pet-age-lock-badge {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 8px rgba(48, 32, 44, 0.14);
+}
+
+.pet-age-lock-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pet-age-label {
+  font-family: "Nunito", sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.pet-age-card.locked .pet-age-label {
+  color: var(--text-secondary);
+}
+
+.pet-age-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.pet-age-sub.active {
+  color: var(--accent-strong);
 }
 
 .scene-preview-features {

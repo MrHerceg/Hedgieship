@@ -11,13 +11,39 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Couple, Pet, PetDailyFeed, PetDailySynergy, PetStreakFreeze, User
+from app.models import (
+    Couple,
+    Pet,
+    PetDailyFeed,
+    PetDailySynergy,
+    PetSpeciesProgress,
+    PetStreakFreeze,
+    User,
+)
 from app.services.couple_service import get_space_members
 
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
 MAX_FREEZE_LOOKBACK_DAYS = 31
-VALID_SPECIES = {"hedgehog", "bear", "cat", "dog", "reindeer"}
+SPECIES_ORDER = ("hedgehog", "bear", "cat", "dog", "reindeer")
+VALID_SPECIES = set(SPECIES_ORDER)
+STAGE_ORDER = ("baby", "teen", "adult")
+VALID_STAGES = set(STAGE_ORDER)
+
+STAGE_META = {
+    "baby": {
+        "label": "Малыш",
+        "min_level": 1,
+    },
+    "teen": {
+        "label": "Подросток",
+        "min_level": 3,
+    },
+    "adult": {
+        "label": "Взрослый",
+        "min_level": 6,
+    },
+}
 
 SPECIES_META = {
     "hedgehog": {
@@ -114,7 +140,7 @@ def xp_for_next_level(level: int) -> int:
 
 
 def get_growth_stage(level: int) -> tuple[str, str]:
-    """Return (stage_key, Russian label) for a pet's current level."""
+    """Return highest unlocked (stage_key, Russian label) for a pet species' current level."""
     if level <= 2:
         return "baby", "Малыш"
     if level <= 5:
@@ -122,14 +148,148 @@ def get_growth_stage(level: int) -> tuple[str, str]:
     return "adult", "Взрослый"
 
 
-def get_pet_image_url(species: str, level: int) -> str:
+def get_unlocked_stages(level: int) -> list[str]:
+    """Return ordered list of stage keys unlocked at `level`."""
+    return [st for st in STAGE_ORDER if level >= STAGE_META[st]["min_level"]]
+
+
+def resolve_display_stage(level: int, requested_stage: str | None) -> tuple[str, str]:
+    """Return a valid unlocked (display_stage_key, label) for `level`."""
+    unlocked = set(get_unlocked_stages(level))
+    if requested_stage in unlocked:
+        return requested_stage, STAGE_META[requested_stage]["label"]
+    return get_growth_stage(level)
+
+
+def get_pet_stage_image_url(species: str, stage_key: str) -> str:
     safe_species = species if species in VALID_SPECIES else "hedgehog"
-    stage_key, _ = get_growth_stage(level)
-    return f"/static/assets/pets/{safe_species}_{stage_key}.webp"
+    safe_stage = stage_key if stage_key in VALID_STAGES else "baby"
+    return f"/static/assets/pets/{safe_species}_{safe_stage}.webp"
+
+
+def get_pet_image_url(species: str, level: int, display_stage: str | None = None) -> str:
+    stage_key, _ = resolve_display_stage(level, display_stage)
+    return get_pet_stage_image_url(species, stage_key)
 
 
 def format_date_ru(d: date) -> str:
     return f"{d.day} {MONTHS_GENITIVE_RU.get(d.month, '')}"
+
+
+async def get_or_create_species_progress(
+    db: AsyncSession,
+    pet: Pet,
+    species: str,
+    for_update: bool = False,
+) -> PetSpeciesProgress:
+    """Fetch or lazily initialize per-species level/XP/display_stage row for a couple's pet."""
+    safe_species = species if species in VALID_SPECIES else "hedgehog"
+    q = select(PetSpeciesProgress).where(
+        PetSpeciesProgress.pet_id == pet.id,
+        PetSpeciesProgress.species == safe_species,
+    )
+    if for_update:
+        q = q.with_for_update()
+    res = await db.execute(q)
+    prog = res.scalar_one_or_none()
+    if prog is not None:
+        return prog
+
+    # Defensive fallback: if this pet somehow has zero rows yet and we're loading its active species,
+    # carry over legacy pets.level/xp/total_xp; otherwise start fresh at Level 1 (baby).
+    init_level, init_xp, init_total_xp, init_stage = 1, 0, 0, "baby"
+    if safe_species == pet.species:
+        any_res = await db.execute(
+            select(PetSpeciesProgress.id).where(PetSpeciesProgress.pet_id == pet.id).limit(1)
+        )
+        if any_res.scalar_one_or_none() is None:
+            init_level = max(1, int(pet.level or 1))
+            init_xp = max(0, int(pet.xp or 0))
+            init_total_xp = max(0, int(pet.total_xp or 0))
+            init_stage = get_growth_stage(init_level)[0]
+
+    await db.execute(
+        mysql_insert(PetSpeciesProgress)
+        .values(
+            pet_id=pet.id,
+            species=safe_species,
+            level=init_level,
+            xp=init_xp,
+            total_xp=init_total_xp,
+            display_stage=init_stage,
+        )
+        .prefix_with("IGNORE")
+    )
+    await db.flush()
+    q2 = select(PetSpeciesProgress).where(
+        PetSpeciesProgress.pet_id == pet.id,
+        PetSpeciesProgress.species == safe_species,
+    )
+    if for_update:
+        q2 = q2.with_for_update()
+    res2 = await db.execute(q2)
+    return res2.scalar_one()
+
+
+async def load_all_species_progress(db: AsyncSession, pet: Pet) -> dict[str, PetSpeciesProgress]:
+    """Load all persisted per-species progress rows for `pet` in 1 query (ensuring active species exists)."""
+    res = await db.execute(select(PetSpeciesProgress).where(PetSpeciesProgress.pet_id == pet.id))
+    rows = {row.species: row for row in res.scalars().all()}
+    active_sp = pet.species if pet.species in VALID_SPECIES else "hedgehog"
+    if active_sp not in rows:
+        rows[active_sp] = await get_or_create_species_progress(db, pet, active_sp)
+    return rows
+
+
+def serialize_species_progress_list(
+    progress_map: dict[str, PetSpeciesProgress],
+    active_species: str,
+) -> list[dict[str, Any]]:
+    """Build per-species summary list with unlocked/locked stage metadata for Pet Studio."""
+    out: list[dict[str, Any]] = []
+    for sp in SPECIES_ORDER:
+        prog = progress_map.get(sp)
+        level = max(1, int(prog.level)) if prog is not None else 1
+        xp = max(0, int(prog.xp)) if prog is not None else 0
+        total_xp = max(0, int(prog.total_xp)) if prog is not None else 0
+        max_stage, max_stage_label = get_growth_stage(level)
+        display_stage, display_stage_label = resolve_display_stage(
+            level, prog.display_stage if prog is not None else "baby"
+        )
+        unlocked = get_unlocked_stages(level)
+        unlocked_set = set(unlocked)
+        stages_list = [
+            {
+                "key": st,
+                "label": STAGE_META[st]["label"],
+                "min_level": STAGE_META[st]["min_level"],
+                "unlocked": st in unlocked_set,
+                "is_selected": st == display_stage,
+                "image_url": get_pet_stage_image_url(sp, st),
+            }
+            for st in STAGE_ORDER
+        ]
+        meta = SPECIES_META[sp]
+        out.append(
+            {
+                "species": sp,
+                "label": meta["label"],
+                "description": meta["description"],
+                "is_active": sp == active_species,
+                "level": level,
+                "xp": xp,
+                "xp_needed": xp_for_next_level(level),
+                "total_xp": total_xp,
+                "display_stage": display_stage,
+                "display_stage_label": display_stage_label,
+                "max_stage": max_stage,
+                "max_stage_label": max_stage_label,
+                "unlocked_stages": unlocked,
+                "image_url": get_pet_stage_image_url(sp, display_stage),
+                "stages": stages_list,
+            }
+        )
+    return out
 
 
 async def get_or_create_pet(db: AsyncSession, couple_id: int, for_update: bool = False) -> Pet:
@@ -279,26 +439,41 @@ async def serialize_pet_state(
         status_key = "hungry"
         status_label = "Хочет есть"
 
-    stage_key, stage_label = get_growth_stage(pet.level)
-    xp_needed = xp_for_next_level(pet.level)
+    active_species = pet.species if pet.species in VALID_SPECIES else "hedgehog"
+    progress_map = await load_all_species_progress(db, pet)
+    active_prog = progress_map[active_species]
+
+    active_level = max(1, int(active_prog.level))
+    active_xp = max(0, int(active_prog.xp))
+    active_total_xp = max(0, int(active_prog.total_xp))
+    max_stage_key, max_stage_label = get_growth_stage(active_level)
+    display_stage_key, display_stage_label = resolve_display_stage(active_level, active_prog.display_stage)
+    unlocked_stages = get_unlocked_stages(active_level)
+    xp_needed = xp_for_next_level(active_level)
     scene_key = pet.scene if getattr(pet, "scene", "none") in VALID_SCENES else "none"
     scene_info = SCENE_META[scene_key]
 
     return {
         "id": pet.id,
         "name": pet.name,
-        "species": pet.species,
-        "species_label": SPECIES_META.get(pet.species, SPECIES_META["hedgehog"])["label"],
+        "species": active_species,
+        "species_label": SPECIES_META.get(active_species, SPECIES_META["hedgehog"])["label"],
         "scene": scene_key,
         "scene_label": scene_info["label"],
         "scene_image_url": scene_info["image_url"],
-        "level": pet.level,
-        "stage": stage_key,
-        "stage_label": stage_label,
-        "image_url": get_pet_image_url(pet.species, pet.level),
-        "xp": pet.xp,
+        "level": active_level,
+        "stage": display_stage_key,
+        "stage_label": display_stage_label,
+        "display_stage": display_stage_key,
+        "display_stage_label": display_stage_label,
+        "max_stage": max_stage_key,
+        "max_stage_label": max_stage_label,
+        "unlocked_stages": unlocked_stages,
+        "image_url": get_pet_stage_image_url(active_species, display_stage_key),
+        "xp": active_xp,
         "xp_needed": xp_needed,
-        "total_xp": pet.total_xp,
+        "total_xp": active_total_xp,
+        "species_progress": serialize_species_progress_list(progress_map, active_species),
         "streak_days": effective_streak,
         "best_streak": pet.best_streak,
         "streak_completed_today": today in fed_days,
@@ -328,6 +503,7 @@ async def process_pet_tap(
     today = settings.today_local()
     # Serialize concurrent taps / simultaneous partner 30/30 finishes on the single Pet row
     pet = await get_or_create_pet(db, couple.id, for_update=True)
+    active_prog = await get_or_create_species_progress(db, pet, pet.species, for_update=True)
 
     await db.execute(
         mysql_insert(PetDailyFeed)
@@ -359,7 +535,7 @@ async def process_pet_tap(
     user_completed_now = False
     both_completed_now = False
     leveled_up = False
-    previous_stage, _ = get_growth_stage(pet.level)
+    previous_max_stage, _ = get_growth_stage(active_prog.level)
 
     if delta > 0:
         my_feed.taps = new_taps
@@ -408,16 +584,25 @@ async def process_pet_tap(
             await db.flush()
 
     if xp_gained > 0:
-        pet.xp += xp_gained
-        pet.total_xp += xp_gained
-        while pet.xp >= xp_for_next_level(pet.level):
-            pet.xp -= xp_for_next_level(pet.level)
-            pet.level += 1
+        active_prog.xp += xp_gained
+        active_prog.total_xp += xp_gained
+        while active_prog.xp >= xp_for_next_level(active_prog.level):
+            active_prog.xp -= xp_for_next_level(active_prog.level)
+            active_prog.level += 1
             leveled_up = True
 
+    new_max_stage, new_stage_label = get_growth_stage(active_prog.level)
+    evolved = new_max_stage != previous_max_stage
+    # Auto-equip newly unlocked growth stage upon evolution (user can switch back in Образ anytime)
+    if evolved:
+        active_prog.display_stage = new_max_stage
+
+    # Keep mirror columns on Pet synchronized with active species
+    pet.level = active_prog.level
+    pet.xp = active_prog.xp
+    pet.total_xp = active_prog.total_xp
+
     await recalculate_pet_streak(db, pet, today)
-    new_stage, new_stage_label = get_growth_stage(pet.level)
-    evolved = new_stage != previous_stage
 
     await db.commit()
     state = await serialize_pet_state(db, couple, current_user)

@@ -110,6 +110,26 @@ class Pet(Base):
     couple: Mapped[Couple] = relationship("Couple", back_populates="pet")
 
 
+class PetSpeciesProgress(Base):
+    """Per-species level, XP, and selectable display age/stage for a space's shared pet."""
+
+    __tablename__ = "pet_species_progress"
+    __table_args__ = (UniqueConstraint("pet_id", "species", name="uq_pet_species_progress"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pet_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pets.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    species: Mapped[str] = mapped_column(String(16), nullable=False)  # hedgehog | bear | cat | dog | reindeer
+    level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    display_stage: Mapped[str] = mapped_column(String(16), default="baby", nullable=False)  # baby | teen | adult
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class PetStreakFreeze(Base):
     __tablename__ = "pet_streak_freezes"
     __table_args__ = (UniqueConstraint("pet_id", "freeze_date", name="uq_pet_freeze_date"),)

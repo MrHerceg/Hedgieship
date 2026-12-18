@@ -6,7 +6,7 @@ import secrets
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Couple, CoupleMember, Pet, User
+from app.models import Couple, CoupleMember, Pet, PetSpeciesProgress, User
 from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -109,11 +109,21 @@ async def create_couple_for_user(
     await db.flush()
 
     db.add(CoupleMember(couple_id=couple.id, user_id=user.id))
+    pet = Pet(
+        couple_id=couple.id,
+        name=(pet_name or "Пушистик").strip()[:64] or "Пушистик",
+        species=species,
+    )
+    db.add(pet)
+    await db.flush()
     db.add(
-        Pet(
-            couple_id=couple.id,
-            name=(pet_name or "Пушистик").strip()[:64] or "Пушистик",
+        PetSpeciesProgress(
+            pet_id=pet.id,
             species=species,
+            level=1,
+            xp=0,
+            total_xp=0,
+            display_stage="baby",
         )
     )
     user.couple_id = couple.id
