@@ -228,5 +228,39 @@ window.HedgeIcons = {
       <circle cx="11.2" cy="7.5" r="1.1" fill="currentColor" stroke="none"/>
       <circle cx="15.5" cy="9" r="1.1" fill="currentColor" stroke="none"/>
     </svg>`,
+  trophy: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8 21h8M12 17v4"/>
+      <path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/>
+      <path d="M7 6H4.5a1.5 1.5 0 0 0-1.5 1.5v1A3.5 3.5 0 0 0 6.5 12H7"/>
+      <path d="M17 6h2.5A1.5 1.5 0 0 1 21 7.5v1A3.5 3.5 0 0 1 17.5 12H17"/>
+    </svg>`,
+  gamepad: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/>
+      <path d="M8 10v4M6 12h4"/>
+      <circle cx="15.5" cy="10.8" r="1" fill="currentColor" stroke="none"/>
+      <circle cx="17.8" cy="13.2" r="1" fill="currentColor" stroke="none"/>
+    </svg>`,
+  star: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m12 3 2.7 5.5 6 .9-4.35 4.2 1 6L12 16.8 6.65 19.6l1-6L3.3 9.4l6-.9L12 3Z"/>
+    </svg>`,
+  starFilled: `
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="m12 2.6 2.9 5.9 6.5.95-4.7 4.55 1.1 6.45L12 17.4l-5.8 3.05 1.1-6.45-4.7-4.55 6.5-.95L12 2.6Z"/>
+    </svg>`,
+  bolt: `
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6l1-8Z"/>
+    </svg>`,
+  arrowsH: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>
+    </svg>`,
+  arrowsV: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/>
+    </svg>`,
 };
 

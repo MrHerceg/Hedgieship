@@ -18,7 +18,7 @@
 
   const RETRYABLE_METHODS = new Set(["GET", "PATCH", "PUT", "DELETE"]);
   const RETRYABLE_POST_RE =
-    /^\/(couple\/switch|mood|checkins\/current|tags|.*\/upload-image|wishlist\/\d+\/reserve|places\/\d+\/reveal|home\/shopping\/clear-bought|home\/cravings\/clear-fulfilled)(\?|$)/;
+    /^\/(couple\/switch|mood|checkins\/current|tags|quests\/claim|quests\/claim-all|.*\/upload-image|wishlist\/\d+\/reserve|places\/\d+\/reveal|home\/shopping\/clear-bought|home\/cravings\/clear-fulfilled)(\?|$)/;
 
   function isIdempotentRequest(method, path) {
     if (RETRYABLE_METHODS.has(method)) return true;
@@ -171,6 +171,13 @@
 
     getTags: () => request("GET", "/tags"),
     createTag: (scope, name) => request("POST", "/tags", { scope, name }),
+
+    getQuests: () => request("GET", "/quests"),
+    claimQuest: (questKey) => request("POST", "/quests/claim", { quest_key: questKey }),
+    claimAllQuests: () => request("POST", "/quests/claim-all"),
+
+    getMatch3: () => request("GET", "/game/match3"),
+    completeMatch3Level: (payload) => request("POST", "/game/match3/complete", payload),
   };
 })();
 

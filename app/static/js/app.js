@@ -114,6 +114,8 @@
     upcomingDates: [],
     upcomingPlaces: [],
     checkinBrief: null,
+    questsSummary: null,
+    match3Summary: null,
     tagsMap: {},
     botUsername: "Hedgieship_bot",
 
@@ -222,6 +224,7 @@
     sheetBackdrop: document.getElementById("sheet-backdrop"),
     sheetPanel: document.getElementById("sheet-panel"),
     cropOverlay: document.getElementById("crop-overlay"),
+    gameOverlay: document.getElementById("game-overlay"),
     toastContainer: document.getElementById("toast-container"),
   };
 
@@ -397,6 +400,8 @@
       upcoming_dates: data.upcoming_dates || [],
       upcoming_places: data.upcoming_places || [],
       checkin_brief: data.checkin_brief || null,
+      quests_summary: data.quests_summary || null,
+      match3_summary: data.match3_summary || null,
     });
   }
 
@@ -408,6 +413,8 @@
     state.wishlistData = null;
     state.datesData = null;
     state.checkinsData = null;
+    state.questsSummary = null;
+    state.match3Summary = null;
     state.tagsMap = {};
     state.renderedTabKey = null;
     state.dataSig = { us: "", home: "", places: "", checkins: "", wishlist: "", dates: "" };
@@ -596,6 +603,8 @@
     state.upcomingDates = data.upcoming_dates || [];
     state.upcomingPlaces = data.upcoming_places || [];
     state.checkinBrief = data.checkin_brief || null;
+    state.questsSummary = data.quests_summary || null;
+    state.match3Summary = data.match3_summary || null;
     if (data.tags_map) state.tagsMap = data.tags_map;
     if (data.bot_username) state.botUsername = data.bot_username;
     state.dataSig.us = computeUsDataSig(data);
@@ -1646,6 +1655,8 @@
       state.upcomingDates = data.upcoming_dates || [];
       state.upcomingPlaces = data.upcoming_places || [];
       state.checkinBrief = data.checkin_brief || null;
+      state.questsSummary = data.quests_summary || null;
+      state.match3Summary = data.match3_summary || null;
       if (data.tags_map) state.tagsMap = data.tags_map;
       state.dataSig.us = nextSig;
 
@@ -2086,10 +2097,23 @@
                 <span class="status-dot"></span>
                 <span id="pet-status-text">${esc(pet.status_label)}</span>
               </div>
-              <button type="button" class="switch-pet-btn" id="btn-switch-pet">
-                ${ICONS.palette}
-                <span>Образ</span>
-              </button>
+              <div class="pet-stage-actions">
+                <button
+                  type="button"
+                  class="stage-icon-btn ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "has-badge" : ""}"
+                  id="btn-open-quests-top"
+                  aria-label="Задания для питомца"
+                >
+                  ${ICONS.trophy}
+                  <span class="stage-action-badge ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "" : "hidden"}" id="quests-top-badge">
+                    ${state.questsSummary ? state.questsSummary.claimable_count : 0}
+                  </span>
+                </button>
+                <button type="button" class="switch-pet-btn" id="btn-switch-pet">
+                  ${ICONS.palette}
+                  <span>Образ</span>
+                </button>
+              </div>
             </div>
 
             <div class="pet-avatar-zone">
@@ -2149,9 +2173,54 @@
             </div>
           </div>
 
-          <p class="pet-hint-note">
-            Нажимай на питомца 30 раз в день от каждого партнёра — он растёт и хранит ваш огонёк.
-          </p>
+          <div class="pet-activities-row">
+            <button
+              type="button"
+              class="pet-activity-btn ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "is-ready" : ""}"
+              id="btn-open-quests-card"
+            >
+              <span class="pet-activity-icon">${ICONS.trophy}</span>
+              <span class="pet-activity-text">
+                <span class="pet-activity-title">Задания</span>
+                <span class="pet-activity-sub" id="pet-quests-card-sub">
+                  ${
+                    state.questsSummary && state.questsSummary.claimable_count > 0
+                      ? "Забрать опыт"
+                      : `Сегодня: ${state.questsSummary ? state.questsSummary.daily_done : 0}/${state.questsSummary ? state.questsSummary.daily_total : isFriend ? 3 : 4}`
+                  }
+                </span>
+              </span>
+              <span class="pet-activity-badge ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "" : "hidden"}" id="pet-quests-card-badge">
+                ${state.questsSummary ? state.questsSummary.claimable_count : 0}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="pet-activity-btn is-game"
+              id="btn-open-match3-card"
+            >
+              <span class="pet-activity-icon">${ICONS.gamepad}</span>
+              <span class="pet-activity-text">
+                <span class="pet-activity-title">Угощения</span>
+                <span class="pet-activity-sub" id="pet-match3-card-sub">
+                  ${
+                    state.match3Summary
+                      ? `Ур. ${state.match3Summary.current_level} · Опыт ${state.match3Summary.rewarded_today}/${state.match3Summary.rewarded_cap}`
+                      : "Три в ряд · 60 уровней"
+                  }
+                </span>
+              </span>
+              ${
+                state.match3Summary &&
+                state.match3Summary.partner_played_today &&
+                !state.match3Summary.my_played_today &&
+                !state.match3Summary.duet_done
+                  ? `<span class="pet-activity-pill-tag" id="pet-match3-duet-tag">+15</span>`
+                  : `<span class="pet-activity-pill-tag hidden" id="pet-match3-duet-tag">+15</span>`
+              }
+            </button>
+          </div>
         </div>
 
         <!-- Mood Check-in Card -->
@@ -2243,6 +2312,28 @@
       ev.stopPropagation();
       openPetCustomizeSheet();
     });
+    const questsTopBtn = document.getElementById("btn-open-quests-top");
+    if (questsTopBtn) {
+      questsTopBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        haptic("select");
+        openQuestsSheet();
+      });
+    }
+    const questsCardBtn = document.getElementById("btn-open-quests-card");
+    if (questsCardBtn) {
+      questsCardBtn.addEventListener("click", () => {
+        haptic("select");
+        openQuestsSheet();
+      });
+    }
+    const match3CardBtn = document.getElementById("btn-open-match3-card");
+    if (match3CardBtn) {
+      match3CardBtn.addEventListener("click", () => {
+        haptic("select");
+        openMatch3Game();
+      });
+    }
 
     const stage = document.getElementById("pet-tap-stage");
     stage.addEventListener("click", handlePetTap);
@@ -2254,8 +2345,14 @@
         try {
           const res = await API.setMood(mood, null);
           state.moods = res.moods;
+          const questUnlocked = applyQuestsSummaryUpdate(res.quests_summary, false);
           renderUsView();
-          showToast(`Настроение отмечено: ${MOOD_LABELS[mood]}`);
+          showToast(
+            questUnlocked
+              ? `Настроение отмечено! Задание выполнено — забери награду`
+              : `Настроение отмечено: ${MOOD_LABELS[mood]}`,
+            questUnlocked
+          );
         } catch (err) {
           showToast(err.message);
         }
@@ -2304,7 +2401,7 @@
   let petBounceResetTimer = null;
 
   function handlePetTap(ev) {
-    if (ev.target.closest("#btn-switch-pet")) return;
+    if (ev.target.closest("#btn-switch-pet") || ev.target.closest(".pet-stage-actions")) return;
     const pet = state.pet;
     if (!pet) return;
 
@@ -2423,6 +2520,9 @@
       };
 
       // Update live XP, streak, status, sprite without full disruptive re-render
+      if (res.quests_summary) {
+        applyQuestsSummaryUpdate(res.quests_summary, false);
+      }
       syncPetCardDOM();
 
       if (res.evolved) {
@@ -2506,6 +2606,332 @@
     if (partnerCount && pet.has_partner) {
       partnerCount.textContent = `${pet.partner_taps}/${pet.taps_target_per_partner}`;
     }
+
+    syncPetActivitiesDOM();
+  }
+
+  function syncPetActivitiesDOM() {
+    const qs = state.questsSummary;
+    const claimable = qs ? Number(qs.claimable_count || 0) : 0;
+    const topBtn = document.getElementById("btn-open-quests-top");
+    const topBadge = document.getElementById("quests-top-badge");
+    if (topBtn) topBtn.classList.toggle("has-badge", claimable > 0);
+    if (topBadge) {
+      topBadge.textContent = String(claimable);
+      topBadge.classList.toggle("hidden", claimable <= 0);
+    }
+
+    const qCardBtn = document.getElementById("btn-open-quests-card");
+    const qCardSub = document.getElementById("pet-quests-card-sub");
+    const qCardBadge = document.getElementById("pet-quests-card-badge");
+    if (qCardBtn) qCardBtn.classList.toggle("is-ready", claimable > 0);
+    if (qCardSub && qs) {
+      qCardSub.textContent =
+        claimable > 0
+          ? "Забрать опыт"
+          : `Сегодня: ${qs.daily_done}/${qs.daily_total}`;
+    }
+    if (qCardBadge) {
+      qCardBadge.textContent = String(claimable);
+      qCardBadge.classList.toggle("hidden", claimable <= 0);
+    }
+
+    const m3 = state.match3Summary;
+    const m3Sub = document.getElementById("pet-match3-card-sub");
+    const m3Tag = document.getElementById("pet-match3-duet-tag");
+    if (m3Sub && m3) {
+      m3Sub.textContent = `Ур. ${m3.current_level} · Опыт ${m3.rewarded_today}/${m3.rewarded_cap}`;
+    }
+    if (m3Tag && m3) {
+      const showDuetInvite = Boolean(m3.partner_played_today && !m3.my_played_today && !m3.duet_done);
+      m3Tag.classList.toggle("hidden", !showDuetInvite);
+    }
+  }
+
+  function applyQuestsSummaryUpdate(nextSummary, announceToast = true) {
+    if (!nextSummary) return false;
+    const prevClaimable = state.questsSummary ? Number(state.questsSummary.claimable_count || 0) : 0;
+    const nextClaimable = Number(nextSummary.claimable_count || 0);
+    state.questsSummary = nextSummary;
+    syncPetActivitiesDOM();
+    const newlyReady = nextClaimable > prevClaimable;
+    if (newlyReady && announceToast) {
+      showToast("Задание выполнено! Можно забрать опыт у питомца", true);
+    }
+    return newlyReady;
+  }
+
+  function openMatch3Game() {
+    if (!window.HedgeMatch3 || !els.gameOverlay) {
+      showToast("Игра временно недоступна");
+      return;
+    }
+    window.HedgeMatch3.open({
+      overlayEl: els.gameOverlay,
+      api: API,
+      icons: ICONS,
+      esc,
+      haptic,
+      showToast,
+      getPet: () => state.pet,
+      onStateUpdated: (res) => {
+        if (res && res.pet) {
+          state.pet = res.pet;
+          syncActiveSpacePetInState(res.pet);
+        }
+        if (res && res.game) {
+          state.match3Summary = {
+            current_level: res.game.current_level,
+            cycle: res.game.cycle,
+            total_levels: res.game.total_levels,
+            total_completed: res.game.total_completed,
+            best_score: res.game.best_score,
+            rewarded_today: res.game.rewarded_today,
+            rewarded_cap: res.game.rewarded_cap,
+            xp_per_level: res.game.xp_per_level,
+            duet_bonus_xp: res.game.duet_bonus_xp,
+            my_played_today: res.game.my_played_today,
+            partner_played_today: res.game.partner_played_today,
+            duet_done: res.game.duet_done,
+            has_partner: res.game.has_partner,
+            partner_name: res.game.partner_name,
+          };
+        }
+        syncPetCardDOM();
+      },
+    });
+  }
+
+  function jumpToQuestTarget(actionTarget) {
+    closeSheet();
+    if (actionTarget === "home_todos") {
+      state.homeSubTab = "todos";
+      switchTab("home");
+    } else if (actionTarget === "home_cravings") {
+      state.homeSubTab = "cravings";
+      switchTab("home");
+    } else if (actionTarget === "home_shopping") {
+      state.homeSubTab = "shopping";
+      switchTab("home");
+    } else if (actionTarget === "places") {
+      switchTab("places");
+    } else if (actionTarget === "checkins") {
+      state.checkinSubTab = "survey";
+      switchTab("checkins");
+    } else if (actionTarget === "mood") {
+      switchTab("us");
+      setTimeout(() => {
+        const moodCard = document.querySelector(".mood-options");
+        if (moodCard) moodCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 120);
+    } else {
+      switchTab("us");
+    }
+  }
+
+  function openQuestsSheet() {
+    let questsData = null;
+    let claiming = false;
+
+    openSheet(
+      `
+        <div class="sheet-header">
+          <h3 class="sheet-title">Задания для питомца</h3>
+          <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
+        </div>
+        <div id="quests-sheet-root">
+          <div class="card empty-state" style="box-shadow: none; background: var(--surface-soft); margin-bottom: 0;">
+            <p class="empty-state-desc">Загружаем задания...</p>
+          </div>
+        </div>
+      `,
+      (panel) => {
+        const root = panel.querySelector("#quests-sheet-root");
+
+        function renderQuestCard(q) {
+          const pct = Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100));
+          const rewardBadge = q.freeze_bonus
+            ? `+${q.xp} XP · +1 заморозка`
+            : `+${q.xp} XP`;
+          let actionHtml = "";
+          if (q.claimed) {
+            actionHtml = `<span class="quest-done-pill">${ICONS.check}<span>Забрано</span></span>`;
+          } else if (q.can_claim) {
+            actionHtml = `<button type="button" class="btn btn-primary btn-sm quest-claim-btn" data-claim-quest="${esc(q.key)}">Забрать</button>`;
+          } else {
+            actionHtml = `<button type="button" class="btn btn-soft btn-sm quest-go-btn" data-quest-go="${esc(q.action_target)}">${esc(q.action_label)}</button>`;
+          }
+
+          return `
+            <div class="quest-card ${q.can_claim ? "is-claimable" : ""} ${q.claimed ? "is-claimed" : ""}">
+              <div class="quest-card-main">
+                <div class="quest-card-top">
+                  <span class="quest-card-title">${esc(q.title)}</span>
+                  <span class="quest-xp-pill ${q.freeze_bonus ? "has-frost" : ""}">${esc(rewardBadge)}</span>
+                </div>
+                <p class="quest-card-desc">${esc(q.description)}</p>
+                <div class="quest-progress-row">
+                  <div class="quest-progress-track">
+                    <div class="quest-progress-fill" style="width: ${pct}%;"></div>
+                  </div>
+                  <span class="quest-progress-num">${q.progress}/${q.target}</span>
+                </div>
+              </div>
+              <div class="quest-card-action">${actionHtml}</div>
+            </div>`;
+        }
+
+        function renderQuestsBody() {
+          if (!questsData) return;
+          const qd = questsData;
+          const sum = qd.summary || {};
+          const ap = qd.active_pet || {};
+
+          root.innerHTML = `
+            <div class="quest-recipient-bar">
+              <div class="quest-recipient-info">
+                <span class="quest-recipient-label">Опыт получит активный питомец</span>
+                <span class="quest-recipient-name">${esc(ap.name || "Питомец")} · ${esc(ap.species_label || "")} · ур. ${ap.level || 1}</span>
+              </div>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-quests-switch-pet">Сменить</button>
+            </div>
+
+            ${
+              sum.claimable_count >= 2
+                ? `
+                  <button type="button" class="btn btn-primary btn-block quest-claim-all-btn" id="btn-claim-all-quests">
+                    ${ICONS.sparkleFilled}
+                    <span>Забрать все награды (+${sum.claimable_xp_total} XP)</span>
+                  </button>`
+                : ""
+            }
+
+            <div class="quest-section">
+              <div class="quest-section-head">
+                <h4 class="quest-section-title">Ежедневные</h4>
+                <span class="quest-section-meta">${sum.daily_done || 0}/${sum.daily_total || 0} · сброс в 00:00</span>
+              </div>
+              <div class="quest-list">
+                ${(qd.daily || []).map(renderQuestCard).join("")}
+              </div>
+            </div>
+
+            <div class="quest-section">
+              <div class="quest-section-head">
+                <h4 class="quest-section-title">Еженедельные</h4>
+                <span class="quest-section-meta">${sum.weekly_done || 0}/${sum.weekly_total || 0} · сброс в пн</span>
+              </div>
+              <div class="quest-list">
+                ${(qd.weekly || []).map(renderQuestCard).join("")}
+              </div>
+            </div>
+
+            <div class="quest-section">
+              <div class="quest-section-head">
+                <h4 class="quest-section-title">Вехи огонька</h4>
+                <span class="quest-section-meta">Разовые награды</span>
+              </div>
+              <div class="quest-list">
+                ${(qd.milestones || []).map(renderQuestCard).join("")}
+              </div>
+            </div>
+          `;
+
+          const switchBtn = root.querySelector("#btn-quests-switch-pet");
+          if (switchBtn) {
+            switchBtn.addEventListener("click", () => {
+              haptic("select");
+              openPetCustomizeSheet("pets");
+            });
+          }
+
+          const claimAllBtn = root.querySelector("#btn-claim-all-quests");
+          if (claimAllBtn) {
+            claimAllBtn.addEventListener("click", async () => {
+              if (claiming) return;
+              claiming = true;
+              claimAllBtn.disabled = true;
+              try {
+                const res = await API.claimAllQuests();
+                handleClaimResult(res);
+              } catch (err) {
+                haptic("notify", "error");
+                showToast(err.message);
+                claimAllBtn.disabled = false;
+              } finally {
+                claiming = false;
+              }
+            });
+          }
+
+          root.querySelectorAll("[data-claim-quest]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              if (claiming) return;
+              const qKey = btn.getAttribute("data-claim-quest");
+              if (!qKey) return;
+              claiming = true;
+              btn.disabled = true;
+              try {
+                const res = await API.claimQuest(qKey);
+                handleClaimResult(res);
+              } catch (err) {
+                haptic("notify", "error");
+                showToast(err.message);
+                btn.disabled = false;
+              } finally {
+                claiming = false;
+              }
+            });
+          });
+
+          root.querySelectorAll("[data-quest-go]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const target = btn.getAttribute("data-quest-go");
+              haptic("select");
+              jumpToQuestTarget(target);
+            });
+          });
+        }
+
+        function handleClaimResult(res) {
+          if (res.pet) {
+            state.pet = res.pet;
+            syncActiveSpacePetInState(res.pet);
+          }
+          if (res.quests) {
+            questsData = res.quests;
+            state.questsSummary = res.quests.summary || state.questsSummary;
+          }
+          syncPetCardDOM();
+          renderQuestsBody();
+
+          const rw = res.reward || {};
+          haptic("notify", "success");
+          const parts = [`+${rw.xp_gained || 0} XP`];
+          if (rw.freezes_added > 0) parts.push(`+${rw.freezes_added} заморозка`);
+          if (rw.evolved) {
+            showToast(`Ура! ${parts.join(", ")} — питомец стал: ${rw.new_stage_label}!`, true);
+          } else if (rw.leveled_up) {
+            showToast(`${parts.join(", ")} — новый уровень ${rw.new_level}!`, true);
+          } else {
+            showToast(`Награда получена: ${parts.join(", ")}`, true);
+          }
+        }
+
+        API.getQuests()
+          .then((res) => {
+            questsData = res.quests;
+            if (questsData && questsData.summary) {
+              state.questsSummary = questsData.summary;
+              syncPetActivitiesDOM();
+            }
+            renderQuestsBody();
+          })
+          .catch((err) => {
+            root.innerHTML = `<div class="cal-detail-card"><p class="cal-detail-desc">${esc(err.message)}</p></div>`;
+          });
+      }
+    );
   }
 
   function openStreakCalendarSheet(initYear, initMonth) {
@@ -2750,12 +3176,12 @@
     const isAct = Boolean(pet && pet.species === catMeta.id);
     const lvl = isAct ? Number(pet.level || 1) : 1;
     const xp = isAct ? Number(pet.xp || 0) : 0;
-    const xpNeeded = isAct ? Number(pet.xp_needed || 40) : 40;
+    const xpNeeded = isAct ? Number(pet.xp_needed || 90) : 90;
     const disp = isAct ? pet.display_stage || pet.stage || "baby" : "baby";
     const stageMeta = [
       { key: "baby", label: "Малыш", min_level: 1 },
-      { key: "teen", label: "Подросток", min_level: 3 },
-      { key: "adult", label: "Взрослый", min_level: 6 },
+      { key: "teen", label: "Подросток", min_level: 5 },
+      { key: "adult", label: "Взрослый", min_level: 10 },
     ];
     return {
       species: catMeta.id,
@@ -2768,7 +3194,7 @@
       total_xp: isAct ? Number(pet.total_xp || 0) : 0,
       display_stage: disp,
       display_stage_label: (stageMeta.find((s) => s.key === disp) || stageMeta[0]).label,
-      max_stage: lvl <= 2 ? "baby" : lvl <= 5 ? "teen" : "adult",
+      max_stage: lvl < 5 ? "baby" : lvl < 10 ? "teen" : "adult",
       unlocked_stages: stageMeta.filter((s) => lvl >= s.min_level).map((s) => s.key),
       image_url: `/static/assets/pets/${catMeta.id}_${disp}.webp`,
       stages: stageMeta.map((s) => ({
@@ -3589,7 +4015,8 @@
         const nextVal = btn.getAttribute("data-next") === "1";
         haptic("select");
         try {
-          await API.updateCraving(id, { is_fulfilled: nextVal });
+          const res = await API.updateCraving(id, { is_fulfilled: nextVal });
+          if (res && res.quests_summary) applyQuestsSummaryUpdate(res.quests_summary, true);
           await loadHomeData();
           refreshBootstrapQuietly();
         } catch (err) {
@@ -3617,7 +4044,8 @@
         const nextVal = btn.getAttribute("data-next") === "1";
         haptic("select");
         try {
-          await API.updateShopping(id, { is_bought: nextVal });
+          const res = await API.updateShopping(id, { is_bought: nextVal });
+          if (res && res.quests_summary) applyQuestsSummaryUpdate(res.quests_summary, true);
           await loadHomeData();
         } catch (err) {
           showToast(err.message);
@@ -3643,7 +4071,8 @@
         const nextVal = btn.getAttribute("data-next") === "1";
         haptic("select");
         try {
-          await API.updateTodo(id, { is_done: nextVal });
+          const res = await API.updateTodo(id, { is_done: nextVal });
+          if (res && res.quests_summary) applyQuestsSummaryUpdate(res.quests_summary, true);
           await loadHomeData();
         } catch (err) {
           showToast(err.message);
@@ -4133,8 +4562,16 @@
         if (!item) return;
         haptic("impact", "light");
         try {
-          await API.updatePlace(id, { is_visited: !item.is_visited });
-          showToast(item.is_visited ? "Возвращено в планы" : "Отмечено как посещённое", !item.is_visited);
+          const res = await API.updatePlace(id, { is_visited: !item.is_visited });
+          const qReady = res && res.quests_summary ? applyQuestsSummaryUpdate(res.quests_summary, false) : false;
+          showToast(
+            qReady
+              ? "Отмечено как посещённое! Задание выполнено — забери опыт"
+              : item.is_visited
+                ? "Возвращено в планы"
+                : "Отмечено как посещённое",
+            !item.is_visited || qReady
+          );
           await loadPlacesData();
           refreshBootstrapQuietly();
         } catch (err) {
@@ -4415,10 +4852,18 @@
           toggleBtn.addEventListener("click", async () => {
             toggleBtn.disabled = true;
             try {
-              await API.updatePlace(item.id, { is_visited: !item.is_visited });
+              const res = await API.updatePlace(item.id, { is_visited: !item.is_visited });
+              const qReady = res && res.quests_summary ? applyQuestsSummaryUpdate(res.quests_summary, false) : false;
               haptic("notify", "success");
               closeSheet();
-              showToast(item.is_visited ? "Возвращено в планы" : "Отмечено как посещённое", !item.is_visited);
+              showToast(
+                qReady
+                  ? "Отмечено как посещённое! Задание выполнено — забери опыт"
+                  : item.is_visited
+                    ? "Возвращено в планы"
+                    : "Отмечено как посещённое",
+                !item.is_visited || qReady
+              );
               await loadPlacesData();
               refreshBootstrapQuietly();
             } catch (err) {
@@ -5446,10 +5891,13 @@
               both_completed: res.current_week.both_completed,
             };
           }
+          if (res.quests_summary) {
+            applyQuestsSummaryUpdate(res.quests_summary, false);
+          }
           haptic("notify", "success");
           if (res.current_week && res.current_week.both_completed) {
             state.chartWeekStart = res.current_week.week_start;
-            showToast("Оба партнёра прошли опрос! Ответы и графики открыты", true);
+            showToast("Оба партнёра прошли опрос! Графики открыты, а задание выполнено", true);
           } else {
             showToast("Ответы сохранены! Откроются, когда партнёр тоже пройдёт опрос", true);
           }
