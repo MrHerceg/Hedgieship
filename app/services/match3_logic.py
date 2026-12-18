@@ -155,6 +155,8 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
         mod = lvl % 6
         if lvl in (5, 7, 9):
             ice_pattern, ice_layers = "center_4", 1
+        elif lvl in (6, 8):
+            ice_pattern, ice_layers = "none", 0
         elif lvl == 10:
             ice_pattern, ice_layers = "center_band", 1
         elif 11 <= lvl <= 25:
@@ -164,13 +166,26 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
         elif 26 <= lvl <= 45:
             patterns = ["center_band", "plus", "two_rows", "checker_mid", "frame_inner", "bottom_strip"]
             ice_pattern = patterns[mod]
-            ice_layers = 2 if (lvl % 3 == 0) else 1
+            # Avoid double-layer ice on wide 14-16 cell patterns (frame_inner / bottom_strip)
+            ice_layers = 2 if (lvl % 3 == 0 and ice_pattern not in ("frame_inner", "bottom_strip")) else 1
         else:
             patterns = ["plus", "two_rows", "checker_mid", "frame_inner", "bottom_strip", "center_band"]
             ice_pattern = patterns[mod]
-            ice_layers = 2 if (lvl % 2 == 0) else 1
+            ice_layers = 2 if (lvl % 2 == 0 and ice_pattern not in ("frame_inner", "bottom_strip")) else 1
 
     ice_map = _make_ice_map(size, mask, ice_pattern, ice_layers)
+    # Never leave double-layer ice on hard-to-reach 2-neighbor edge/corner cells (e.g. heart tips)
+    if ice_layers >= 2:
+        for r in range(size):
+            for c in range(size):
+                if ice_map[r][c] >= 2:
+                    neighbors = sum(
+                        1
+                        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+                        if 0 <= r + dr < size and 0 <= c + dc < size and mask[r + dr][c + dc] == 1
+                    )
+                    if neighbors <= 2:
+                        ice_map[r][c] = 1
     ice_cells = sum(1 for row in ice_map for v in row if v > 0)
 
     # Build goals: mix of treat collection and ice melting

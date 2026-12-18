@@ -2185,7 +2185,7 @@
                 <span class="pet-activity-sub" id="pet-quests-card-sub">
                   ${
                     state.questsSummary && state.questsSummary.claimable_count > 0
-                      ? "Забрать опыт"
+                      ? "Награда"
                       : `Сегодня: ${state.questsSummary ? state.questsSummary.daily_done : 0}/${state.questsSummary ? state.questsSummary.daily_total : isFriend ? 3 : 4}`
                   }
                 </span>
@@ -2505,12 +2505,15 @@
 
   async function flushPendingTaps() {
     if (state.isFlushingTaps || state.pendingTaps <= 0) return;
+    const reqCoupleId = state.couple ? state.couple.id : null;
     const countToSend = state.pendingTaps;
     state.pendingTaps = 0;
     state.isFlushingTaps = true;
 
     try {
       const res = await API.tapPet(countToSend);
+      // Discard stale response if user switched to another space while tap was in flight
+      if (!state.couple || state.couple.id !== reqCoupleId) return;
       const serverPet = res.pet;
       // Preserve any new optimistic taps tapped during network flight
       const extraLocalTaps = state.pendingTaps;
@@ -2518,6 +2521,7 @@
         ...serverPet,
         my_taps: Math.min(serverPet.taps_target_per_partner, serverPet.my_taps + extraLocalTaps),
       };
+      syncActiveSpacePetInState(serverPet);
 
       // Update live XP, streak, status, sprite without full disruptive re-render
       if (res.quests_summary) {
@@ -2628,7 +2632,7 @@
     if (qCardSub && qs) {
       qCardSub.textContent =
         claimable > 0
-          ? "Забрать опыт"
+          ? "Награда"
           : `Сегодня: ${qs.daily_done}/${qs.daily_total}`;
     }
     if (qCardBadge) {
@@ -2857,7 +2861,7 @@
               } catch (err) {
                 haptic("notify", "error");
                 showToast(err.message);
-                claimAllBtn.disabled = false;
+                await resyncQuestsAndPet();
               } finally {
                 claiming = false;
               }
@@ -2877,7 +2881,7 @@
               } catch (err) {
                 haptic("notify", "error");
                 showToast(err.message);
-                btn.disabled = false;
+                await resyncQuestsAndPet();
               } finally {
                 claiming = false;
               }
@@ -2891,6 +2895,24 @@
               jumpToQuestTarget(target);
             });
           });
+        }
+
+        async function resyncQuestsAndPet() {
+          try {
+            const [qRes, pRes] = await Promise.all([API.getQuests(), API.getPet()]);
+            if (pRes && pRes.pet) {
+              state.pet = pRes.pet;
+              syncActiveSpacePetInState(pRes.pet);
+            }
+            if (qRes && qRes.quests) {
+              questsData = qRes.quests;
+              state.questsSummary = qRes.quests.summary || state.questsSummary;
+            }
+            syncPetCardDOM();
+            renderQuestsBody();
+          } catch (_) {
+            renderQuestsBody();
+          }
         }
 
         function handleClaimResult(res) {
@@ -3134,6 +3156,10 @@
               try {
                 const res = await API.freezeStreakDay(selDay.date);
                 state.pet = res.pet;
+                syncActiveSpacePetInState(res.pet);
+                if (res.quests_summary) {
+                  applyQuestsSummaryUpdate(res.quests_summary, false);
+                }
                 calData = res.calendar;
                 confirmFreezeDate = null;
                 syncPetCardDOM();

@@ -586,7 +586,6 @@ async def process_pet_tap(
     user_completed_now = False
     both_completed_now = False
     leveled_up = False
-    previous_max_stage, _ = get_growth_stage(active_prog.level)
 
     if delta > 0:
         my_feed.taps = new_taps
@@ -601,12 +600,16 @@ async def process_pet_tap(
     partner = next((m for m in members if m.id != current_user.id), None)
     partner_done = False
     if partner is not None:
+        # Locking read (FOR SHARE) bypasses InnoDB REPEATABLE READ snapshot so simultaneous 30/30 taps
+        # by both partners always see each other's committed progress and never miss the +15 XP synergy bonus.
         p_res = await db.execute(
-            select(PetDailyFeed).where(
+            select(PetDailyFeed)
+            .where(
                 PetDailyFeed.pet_id == pet.id,
                 PetDailyFeed.user_id == partner.id,
                 PetDailyFeed.feed_date == today,
             )
+            .with_for_update(read=True)
         )
         p_feed = p_res.scalar_one_or_none()
         partner_done = p_feed is not None and p_feed.taps >= TAPS_PER_PARTNER

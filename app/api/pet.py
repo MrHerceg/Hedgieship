@@ -108,6 +108,7 @@ async def freeze_streak_day(
             couple_id=couple.id,
         )
 
+    result["quests_summary"] = (await evaluate_quests_state(db, couple, current_user))["summary"]
     return result
 
 

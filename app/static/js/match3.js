@@ -53,6 +53,7 @@
     let goalsProgress = [];
     let busy = false;
     let levelEnded = false;
+    let savingVictory = false;
     let selected = null;
     let hintPair = null;
     let hintTimer = null;
@@ -323,10 +324,48 @@
           return;
         }
       }
-      // Guaranteed valid fallback
-      for (let i = 0; i < coords.length; i++) {
-        const [r, c] = coords[i];
-        grid[r][c].type = randomTreatType(treatCount);
+      // Match-free regeneration fallback (preserving existing special boosters on the board)
+      for (let attempt = 0; attempt < 40; attempt++) {
+        for (const [r, c] of coords) {
+          const forbidden = new Set();
+          if (c >= 2 && grid[r][c - 1] && grid[r][c - 2] && grid[r][c - 1].special !== "color" && grid[r][c - 2].special !== "color" && grid[r][c - 1].type === grid[r][c - 2].type) {
+            forbidden.add(grid[r][c - 1].type);
+          }
+          if (r >= 2 && grid[r - 1][c] && grid[r - 2][c] && grid[r - 1][c].special !== "color" && grid[r - 2][c].special !== "color" && grid[r - 1][c].type === grid[r - 2][c].type) {
+            forbidden.add(grid[r - 1][c].type);
+          }
+          const choices = [];
+          for (let t = 0; t < treatCount; t++) {
+            if (!forbidden.has(t)) choices.push(t);
+          }
+          grid[r][c].type = choices.length > 0
+            ? choices[Math.floor(Math.random() * choices.length)]
+            : randomTreatType(treatCount);
+        }
+        if (findMatchRuns(grid).length === 0 && findValidMoves(grid).length > 0) {
+          return;
+        }
+      }
+      // Absolute last-resort guarantee: inject a valid 1-swap match on normal cells if still no moves
+      if (findValidMoves(grid).length === 0) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c + 2 < size; c++) {
+            const p0 = isPlayable(r, c) && grid[r][c] && !grid[r][c].special;
+            const p1 = isPlayable(r, c + 1) && grid[r][c + 1] && !grid[r][c + 1].special;
+            const p2 = isPlayable(r, c + 2) && grid[r][c + 2] && !grid[r][c + 2].special;
+            const pUp = isPlayable(r - 1, c + 2) && grid[r - 1][c + 2] && !grid[r - 1][c + 2].special;
+            const pDn = isPlayable(r + 1, c + 2) && grid[r + 1][c + 2] && !grid[r + 1][c + 2].special;
+            if (p0 && p1 && p2 && (pUp || pDn)) {
+              const targetT = grid[r][c].type;
+              const altT = (targetT + 1) % treatCount;
+              grid[r][c + 1].type = targetT;
+              grid[r][c + 2].type = altT;
+              if (pUp) grid[r - 1][c + 2].type = targetT;
+              else grid[r + 1][c + 2].type = targetT;
+              if (findMatchRuns(grid).length === 0 && findValidMoves(grid).length > 0) return;
+            }
+          }
+        }
       }
     }
 
@@ -339,6 +378,7 @@
       score = 0;
       busy = false;
       levelEnded = false;
+      savingVictory = false;
       selected = null;
       hintPair = null;
       goalsProgress = (cfg.goals || []).map((g) => ({
@@ -599,7 +639,7 @@
       });
 
       overlayEl.querySelector("#m3-restart-btn").addEventListener("click", () => {
-        if (busy) return;
+        if (busy || savingVictory) return;
         haptic("impact", "light");
         initLevelFromConfig(cfg);
       });
@@ -748,7 +788,7 @@
         for (let t = 1; t < 6; t++) if (counts[t] > counts[bestType]) bestType = t;
         for (let rr = 0; rr < size; rr++) {
           for (let cc = 0; cc < size; cc++) {
-            if (isPlayable(rr, cc) && grid[rr][cc] && grid[rr][cc].type === bestType) {
+            if (isPlayable(rr, cc) && grid[rr][cc] && grid[rr][cc].special !== "color" && grid[rr][cc].type === bestType) {
               added.push([rr, cc]);
             }
           }
@@ -802,10 +842,11 @@
       }
     }
 
-    async function executeClearSet(clearKeys, spawns, comboStep) {
-      const detonated = new Set();
-      // Chain-trigger any specials caught inside clearKeys
+    async function executeClearSet(clearKeys, spawns, comboStep, preDetonated = null) {
+      const detonated = new Set(preDetonated || []);
+      // Chain-trigger any specials caught inside clearKeys (excluding already-handled swap sources)
       Array.from(clearKeys).forEach((k) => {
+        if (detonated.has(k)) return;
         const [r, c] = k.split(",").map(Number);
         if (grid[r][c] && grid[r][c].special) {
           expandSpecialClear(r, c, clearKeys, detonated);
@@ -916,7 +957,7 @@
           }
         }
         spawnBoardFeedback("Радужный взрыв!", true);
-        await executeClearSet(clearKeys, [], 2);
+        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]));
         return true;
       }
 
@@ -930,7 +971,12 @@
         clearKeys.add(`${r2},${c2}`);
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
-            if (isPlayable(r, c) && grid[r][c] && grid[r][c].type === targetType) {
+            if (
+              isPlayable(r, c) &&
+              grid[r][c] &&
+              grid[r][c].special !== "color" &&
+              grid[r][c].type === targetType
+            ) {
               if (other.special && other.special !== "color") {
                 grid[r][c].special = other.special;
               }
@@ -939,7 +985,8 @@
           }
         }
         spawnBoardFeedback("Звёздный сбор!", true);
-        await executeClearSet(clearKeys, [], 2);
+        // Mark bombPos as already detonated so executeClearSet does NOT wipe a second unrelated color
+        await executeClearSet(clearKeys, [], 2, new Set([`${bombPos.r},${bombPos.c}`]));
         return true;
       }
 
@@ -972,10 +1019,7 @@
         }
         clearKeys.add(`${r1},${c1}`);
         clearKeys.add(`${r2},${c2}`);
-        // Prevent double-retriggering the swapped pair's own original type during chain
-        grid[r1][c1].special = null;
-        grid[r2][c2].special = null;
-        await executeClearSet(clearKeys, [], 2);
+        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]));
         return true;
       }
 
@@ -1035,7 +1079,6 @@
       // Check victory / defeat / dead-end shuffle
       if (areAllGoalsComplete()) {
         levelEnded = true;
-        busy = false;
         await finishLevelVictory();
         return;
       }
@@ -1059,6 +1102,8 @@
     }
 
     async function finishLevelVictory() {
+      savingVictory = true;
+      busy = true;
       haptic("notify", "success");
       const bonusScore = movesLeft * 60;
       score += bonusScore;
@@ -1066,44 +1111,27 @@
 
       const stars = movesLeft >= 5 ? 3 : movesLeft >= 2 ? 2 : 1;
       const modal = overlayEl.querySelector("#m3-result-modal");
-      if (!modal) return;
+      if (!modal) {
+        savingVictory = false;
+        busy = false;
+        return;
+      }
 
-      modal.classList.remove("hidden");
-      modal.innerHTML = `
-        <div class="m3-result-card">
-          <div class="m3-stars-row">
-            ${[1, 2, 3]
-              .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
-              .join("")}
-          </div>
-          <h3 class="m3-result-title">Уровень ${cfg.level} пройден!</h3>
-          <p class="m3-result-sub">Очки: <strong>${score}</strong>${bonusScore > 0 ? ` (+${bonusScore} за ходы)` : ""}</p>
-          <div class="m3-result-saving">Начисляем награду питомцу...</div>
-        </div>`;
+      const wonLevel = cfg.level;
+      const wonCycle = cfg.cycle;
 
-      try {
-        const res = await api.completeMatch3Level({
-          level: cfg.level,
-          cycle: cfg.cycle,
-          score,
-          moves_left: movesLeft,
-          stars,
-        });
-        if (closed) return;
-        gameData = res.game;
-        if (onStateUpdated) onStateUpdated(res);
-
-        const rw = res.reward || {};
-        const pet = res.pet || (getPet ? getPet() : null);
+      function renderVictoryModalSuccess(rw, pet) {
         const xpLines = [];
-        if (rw.level_xp > 0) {
+        if (rw && rw.level_xp > 0) {
           xpLines.push(`<span class="m3-xp-chip accent">+${rw.level_xp} XP за уровень</span>`);
         }
-        if (rw.duet_xp > 0) {
+        if (rw && rw.duet_xp > 0) {
           xpLines.push(`<span class="m3-xp-chip duet">+${rw.duet_xp} XP Бонус дуэта</span>`);
         }
-        if (xpLines.length === 0) {
+        if (xpLines.length === 0 && rw && !rw._recovered) {
           xpLines.push(`<span class="m3-xp-chip muted">Дневной лимит опыта 3/3 собран — играем ради рекорда</span>`);
+        } else if (rw && rw._recovered) {
+          xpLines.push(`<span class="m3-xp-chip accent">Результат уже сохранён на сервере</span>`);
         }
 
         const petPct = pet ? Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100)) : 0;
@@ -1116,18 +1144,19 @@
               </div>
               <div class="xp-track"><div class="xp-fill" style="width: ${petPct}%;"></div></div>
               ${
-                rw.evolved
+                rw && rw.evolved
                   ? `<div class="m3-evolved-note">Питомец повзрослел: ${esc(rw.new_stage_label)}!</div>`
-                  : rw.leveled_up
+                  : rw && rw.leveled_up
                     ? `<div class="m3-evolved-note">Новый уровень: ${rw.new_level}!</div>`
                     : ""
               }
             </div>`
           : "";
 
-        const cycleNote = rw.cycle_completed
-          ? `<div class="m3-cycle-banner">Все 60 уровней пройдены! Открыт Круг ${gameData.cycle}</div>`
-          : "";
+        const cycleNote =
+          rw && rw.cycle_completed
+            ? `<div class="m3-cycle-banner">Все 60 уровней пройдены! Открыт Круг ${gameData.cycle}</div>`
+            : "";
 
         modal.innerHTML = `
           <div class="m3-result-card">
@@ -1136,7 +1165,7 @@
                 .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
                 .join("")}
             </div>
-            <h3 class="m3-result-title">Уровень ${cfg.level} пройден!</h3>
+            <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
             <p class="m3-result-sub">Очки: <strong>${score}</strong></p>
             ${cycleNote}
             <div class="m3-xp-chips">${xpLines.join("")}</div>
@@ -1157,20 +1186,89 @@
           haptic("select");
           closeOverlay();
         });
-      } catch (err) {
-        if (closed) return;
-        showToast(err.message || "Не удалось сохранить результат");
-        // Re-fetch latest game state so next level is still playable
+      }
+
+      async function submitVictoryOnce() {
+        savingVictory = true;
+        modal.classList.remove("hidden");
+        modal.innerHTML = `
+          <div class="m3-result-card">
+            <div class="m3-stars-row">
+              ${[1, 2, 3]
+                .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
+                .join("")}
+            </div>
+            <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
+            <p class="m3-result-sub">Очки: <strong>${score}</strong>${bonusScore > 0 ? ` (+${bonusScore} за ходы)` : ""}</p>
+            <div class="m3-result-saving">Начисляем награду питомцу...</div>
+          </div>`;
+
         try {
-          const fresh = await api.getMatch3();
-          if (!closed && fresh && fresh.game) {
-            gameData = fresh.game;
-            initLevelFromConfig(gameData.level_config);
+          const res = await api.completeMatch3Level({
+            level: wonLevel,
+            cycle: wonCycle,
+            score,
+            moves_left: movesLeft,
+            stars,
+          });
+          if (closed) return;
+          gameData = res.game;
+          if (onStateUpdated) onStateUpdated(res);
+          savingVictory = false;
+          busy = false;
+          renderVictoryModalSuccess(res.reward || {}, res.pet || (getPet ? getPet() : null));
+        } catch (err) {
+          if (closed) return;
+          // Check whether the request actually committed on server before response dropped
+          try {
+            const [freshGame, freshPet] = await Promise.all([api.getMatch3(), api.getPet()]);
+            if (closed) return;
+            if (
+              freshGame &&
+              freshGame.game &&
+              (freshGame.game.current_level !== wonLevel || freshGame.game.cycle !== wonCycle)
+            ) {
+              gameData = freshGame.game;
+              const syncedPet = freshPet && freshPet.pet ? freshPet.pet : getPet ? getPet() : null;
+              if (onStateUpdated) onStateUpdated({ game: gameData, pet: syncedPet });
+              savingVictory = false;
+              busy = false;
+              renderVictoryModalSuccess({ _recovered: true }, syncedPet);
+              return;
+            }
+          } catch (_) {
+            // Still offline / transient error — keep the win and let user retry saving
           }
-        } catch (_) {
-          closeOverlay();
+
+          savingVictory = false;
+          busy = false;
+          showToast(err.message || "Не удалось сохранить результат");
+          modal.innerHTML = `
+            <div class="m3-result-card">
+              <div class="m3-stars-row">
+                ${[1, 2, 3]
+                  .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
+                  .join("")}
+              </div>
+              <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
+              <p class="m3-result-sub">Связь прервалась при сохранении. Победа не пропала — нажмите «Повторить».</p>
+              <div class="m3-result-actions">
+                <button type="button" class="btn btn-primary btn-block" id="m3-retry-save-btn">Повторить сохранение</button>
+                <button type="button" class="btn btn-soft btn-block" id="m3-retry-save-close">Выйти</button>
+              </div>
+            </div>`;
+          modal.querySelector("#m3-retry-save-btn").addEventListener("click", () => {
+            haptic("select");
+            submitVictoryOnce();
+          });
+          modal.querySelector("#m3-retry-save-close").addEventListener("click", () => {
+            haptic("select");
+            closeOverlay();
+          });
         }
       }
+
+      await submitVictoryOnce();
     }
 
     function showDefeatModal() {
@@ -1218,3 +1316,4 @@
     open: openMatch3Overlay,
   };
 })();
+

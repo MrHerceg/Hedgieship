@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -289,17 +289,19 @@ async def evaluate_quests_state(
         checkin_count = int(chk_res.scalar_one() or 0)
 
     # 4. Fallback check for places visited this week even if marked before quest_progress_events existed
+    # Convert local week boundaries to naive UTC to match PlaceItem.visited_at (stored via datetime.utcnow)
     places_visited_week = event_counts.get((EVT_PLACE_WEEK, week_key), 0)
     if places_visited_week == 0:
-        week_start_dt = datetime(week_start.year, week_start.month, week_start.day)
-        next_week_dt = week_start_dt + timedelta(days=7)
+        week_start_local = datetime(week_start.year, week_start.month, week_start.day, tzinfo=settings.tz)
+        week_start_utc = week_start_local.astimezone(timezone.utc).replace(tzinfo=None)
+        next_week_utc = (week_start_local + timedelta(days=7)).astimezone(timezone.utc).replace(tzinfo=None)
         pl_res = await db.execute(
             select(func.count(PlaceItem.id)).where(
                 PlaceItem.couple_id == couple.id,
                 PlaceItem.is_visited.is_(True),
                 PlaceItem.visited_at.is_not(None),
-                PlaceItem.visited_at >= week_start_dt,
-                PlaceItem.visited_at < next_week_dt,
+                PlaceItem.visited_at >= week_start_utc,
+                PlaceItem.visited_at < next_week_utc,
             )
         )
         places_visited_week = int(pl_res.scalar_one() or 0)
@@ -514,3 +516,4 @@ async def claim_quest_rewards(
         },
         "partner_telegram_id": partner.telegram_id if partner else None,
     }
+
