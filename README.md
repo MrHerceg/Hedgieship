@@ -49,7 +49,7 @@ Telegram-бот и мини-приложение (Telegram Mini App) для па
 - **Telegram Bot**: aiogram 3
 - **Database**: MySQL 8.0 (`SQLAlchemy 2.0 async` + `aiomysql`)
 - **Frontend (Telegram Mini App)**: Vanilla JS SPA, CSS Custom Properties, Telegram WebApp SDK
-- **Временный HTTPS-туннель**: Cloudflare Quick Tunnel (`cloudflared`)
+- **Домен и HTTPS**: постоянный домен `https://hedgieship.online` через Cloudflare Named Tunnel + VPS (`systemd`)
 
 ## Структура проекта
 
@@ -66,7 +66,7 @@ Hedgieship/
 │   ├── main.py              # Точка входа FastAPI
 │   └── models.py            # ORM-модели MySQL
 ├── uploads/                 # Загруженные фото подарков (в .gitignore)
-├── run.py                   # Единый запуск: FastAPI + бот + Cloudflare Tunnel
+├── run.py                   # Единый процесс: FastAPI + Telegram-бот + планировщик напоминаний
 ├── requirements.txt
 └── .env.example
 ```
@@ -85,21 +85,21 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-3. Запустите сервер, бота и временный туннель Cloudflare одной командой:
-
-```bash
-python run.py --tunnel
-```
-
-При старте `run.py --tunnel`:
-- автоматически создаст базу данных `hedgieship`, все таблицы и применит безопасные миграции в MySQL 8.0;
-- поднимет изолированный временный HTTPS-туннель `https://<random>.trycloudflare.com` (через `tools/quick_tunnel.yml`, `--protocol http2`, `--edge-ip-version 4`, `--ha-connections 1`, `--no-prechecks`, не конфликтуя с `~/.cloudflared/config.yml` и другими туннелями на ПК);
-- автоматически обновит кнопку меню WebApp у Telegram-бота и запишет актуальный адрес в `tunnel_url.txt`.
-
-Для локального запуска без туннеля:
+3. Запустите сервер и бота единым процессом:
 
 ```bash
 python run.py
+```
+
+При старте `run.py`:
+- автоматически создаст/обновит таблицы и безопасные миграции в MySQL 8.0 (`hedgieship`);
+- поднимет FastAPI + Uvicorn на `127.0.0.1:8000` (в 1 воркер), Telegram-бота `@Hedgieship_bot` (aiogram 3) и фоновый цикл напоминаний;
+- кнопка Mini App и полноэкранный режим настраиваются статически через `@BotFather` на постоянный адрес `https://hedgieship.online`.
+
+Для локального запуска только веб-части без polling-бота (чтобы не конфликтовать с работающим ботом на VPS):
+
+```bash
+python run.py --no-bot
 ```
 
 ## Безопасность

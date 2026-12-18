@@ -13,7 +13,7 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    MenuButtonWebApp,
+    MenuButtonDefault,
     Message,
     WebAppInfo,
 )
@@ -76,43 +76,33 @@ def build_main_keyboard(
 
 
 async def configure_bot_ui(bot: Bot) -> None:
-    """Register slash commands and set Telegram WebApp menu button if HTTPS URL is ready."""
+    """Register slash commands and clear legacy per-chat menu overrides so BotFather static menu applies to everyone."""
     try:
         await bot.set_my_commands(
             [
-                BotCommand(command="start", description="Открыть Hedgieship и статус пары"),
-                BotCommand(command="code", description="Код приглашения для партнёра"),
+                BotCommand(command="start", description="Открыть Hedgieship и статус пространства"),
+                BotCommand(command="code", description="Код приглашения в пространство"),
                 BotCommand(command="help", description="Как пользоваться приложением"),
             ]
         )
     except Exception as exc:
         logger.warning("Could not set bot commands: %s", exc)
 
-    if settings.webapp_url.startswith("https://"):
-        menu_btn = MenuButtonWebApp(
-            text="Hedgieship",
-            web_app=WebAppInfo(url=settings.webapp_url),
-        )
-        try:
-            await bot.set_chat_menu_button(menu_button=menu_btn)
-            logger.info("Default Telegram WebApp menu button updated: %s", settings.webapp_url)
-        except Exception as exc:
-            logger.warning("Could not set default WebApp menu button: %s", exc)
-
-        # Also update per-chat menu buttons for all existing users so Telegram never serves a stale cached tunnel URL
-        try:
-            async with async_session_factory() as db:
-                res = await db.execute(select(User.telegram_id).where(User.telegram_id >= 10000))
-                tg_ids = [row[0] for row in res.all()]
-            for tg_id in tg_ids:
-                try:
-                    await bot.set_chat_menu_button(chat_id=tg_id, menu_button=menu_btn)
-                except Exception as exc:
-                    logger.debug("Could not set per-chat menu button for %s: %s", tg_id, exc)
-            if tg_ids:
-                logger.info("Per-chat WebApp menu buttons updated for %d user(s)", len(tg_ids))
-        except Exception as exc:
-            logger.warning("Could not refresh per-chat menu buttons: %s", exc)
+    # Clear legacy per-chat overrides from old temporary tunnels so the static BotFather Menu Button applies globally
+    try:
+        async with async_session_factory() as db:
+            res = await db.execute(select(User.telegram_id).where(User.telegram_id >= 10000))
+            tg_ids = [row[0] for row in res.all()]
+        default_btn = MenuButtonDefault()
+        for tg_id in tg_ids:
+            try:
+                await bot.set_chat_menu_button(chat_id=tg_id, menu_button=default_btn)
+            except Exception as exc:
+                logger.debug("Could not reset per-chat menu button for %s: %s", tg_id, exc)
+        if tg_ids:
+            logger.info("Reset legacy per-chat menu button overrides for %d user(s)", len(tg_ids))
+    except Exception as exc:
+        logger.warning("Could not reset legacy per-chat menu buttons: %s", exc)
 
 
 @bot_router.message(CommandStart())
@@ -121,18 +111,6 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
     tg_user = message.from_user
     if tg_user is None:
         return
-
-    if settings.webapp_url.startswith("https://") and message.bot is not None:
-        try:
-            await message.bot.set_chat_menu_button(
-                chat_id=message.chat.id,
-                menu_button=MenuButtonWebApp(
-                    text="Hedgieship",
-                    web_app=WebAppInfo(url=settings.webapp_url),
-                ),
-            )
-        except Exception:
-            pass
 
     async with async_session_factory() as db:
         user = await upsert_telegram_user(
