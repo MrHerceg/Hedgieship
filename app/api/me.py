@@ -264,18 +264,34 @@ async def update_theme(
     return {"theme": body.theme, "couple_id": couple.id if couple else None}
 
 
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.strip().strip('"')
+    for part in if_none_match.split(","):
+        token = part.strip()
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        if token.strip('"') == target:
+            return True
+    return False
+
+
+@router.get("/avatar/{telegram_id}.jpg")
 @router.get("/avatar/{telegram_id}")
 async def get_avatar(
     telegram_id: int,
     if_none_match: str | None = Header(default=None, alias="If-None-Match"),
 ) -> Response:
-    """Proxy Telegram profile photo with true image MIME, ETag/304, and zero DB usage on cache hit."""
+    """Proxy Telegram profile photo with true image MIME, .jpg edge caching, ETag/304, and zero DB on hit."""
     now = time.time()
     cached = _avatar_cache.get(telegram_id)
     if cached and cached[0] > now:
         _, data, mime_type, etag = cached
         headers = {"Cache-Control": _AVATAR_CACHE_CONTROL, "ETag": etag}
-        if if_none_match and etag in if_none_match:
+        if _etag_matches(if_none_match, etag):
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         return Response(content=data, media_type=mime_type, headers=headers)
 
@@ -323,7 +339,7 @@ async def get_avatar(
 
             _avatar_cache[telegram_id] = (now + _AVATAR_CACHE_TTL_SEC, data, mime_type, etag)
             headers = {"Cache-Control": _AVATAR_CACHE_CONTROL, "ETag": etag}
-            if if_none_match and etag in if_none_match:
+            if _etag_matches(if_none_match, etag):
                 return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
             return Response(content=data, media_type=mime_type, headers=headers)
     except HTTPException:

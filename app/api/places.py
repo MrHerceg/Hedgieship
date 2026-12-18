@@ -229,7 +229,7 @@ def serialize_place(
             "created_by_name": creator.display_name if creator else "",
             "created_by_initials": (creator.first_name[:1] or "?").upper() if creator else "?",
             "created_by_avatar_url": (
-                f"/api/avatar/{creator.telegram_id}" if (creator and creator.avatar_file_id) else None
+                f"/api/avatar/{creator.telegram_id}.jpg" if (creator and creator.avatar_file_id) else None
             ),
             "_sort_days": cd["sort_days"],
         }
@@ -298,7 +298,7 @@ def serialize_place(
         "created_by_name": creator.display_name if creator else "",
         "created_by_initials": (creator.first_name[:1] or "?").upper() if creator else "?",
         "created_by_avatar_url": (
-            f"/api/avatar/{creator.telegram_id}" if (creator and creator.avatar_file_id) else None
+            f"/api/avatar/{creator.telegram_id}.jpg" if (creator and creator.avatar_file_id) else None
         ),
         "_sort_days": cd["sort_days"],
     }

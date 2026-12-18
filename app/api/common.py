@@ -81,7 +81,7 @@ def serialize_user(user: User) -> dict[str, Any]:
         "display_name": user.display_name,
         "initials": initials,
         "has_avatar": bool(user.avatar_file_id),
-        "avatar_url": f"/api/avatar/{user.telegram_id}" if user.avatar_file_id else None,
+        "avatar_url": f"/api/avatar/{user.telegram_id}.jpg" if user.avatar_file_id else None,
         "theme": user.theme if user.theme in VALID_THEMES else "pearl_rose",
     }
 
