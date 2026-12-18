@@ -6884,6 +6884,21 @@
   // =========================================================================
   // Boot
   // =========================================================================
+  function syncTelegramSafeAreas() {
+    if (!tg) return;
+    try {
+      const root = document.documentElement;
+      if (tg.safeAreaInset && typeof tg.safeAreaInset.top === "number") {
+        root.style.setProperty("--tg-safe-area-inset-top", `${tg.safeAreaInset.top}px`);
+      }
+      if (tg.contentSafeAreaInset && typeof tg.contentSafeAreaInset.top === "number") {
+        root.style.setProperty("--tg-content-safe-area-inset-top", `${tg.contentSafeAreaInset.top}px`);
+      }
+    } catch (_) {
+      // Ignore on clients without safeAreaInset
+    }
+  }
+
   function boot() {
     if (tg) {
       try {
@@ -6891,6 +6906,17 @@
         tg.expand();
         if (typeof tg.disableVerticalSwipes === "function") {
           tg.disableVerticalSwipes();
+        }
+        const platform = String(tg.platform || "").toLowerCase();
+        const isMobileClient = platform === "ios" || platform === "android" || platform === "android_x";
+        if (isMobileClient && typeof tg.requestFullscreen === "function" && !tg.isFullscreen) {
+          tg.requestFullscreen();
+        }
+        syncTelegramSafeAreas();
+        if (typeof tg.onEvent === "function") {
+          tg.onEvent("safeAreaChanged", syncTelegramSafeAreas);
+          tg.onEvent("contentSafeAreaChanged", syncTelegramSafeAreas);
+          tg.onEvent("fullscreenChanged", syncTelegramSafeAreas);
         }
       } catch (_) {
         // Ignore on older clients
