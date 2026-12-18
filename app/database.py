@@ -20,13 +20,15 @@ class Base(DeclarativeBase):
     pass
 
 
+import os
+
 engine = create_async_engine(
     settings.database_url,
     echo=False,
     pool_pre_ping=True,
     pool_recycle=1800,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=int(os.getenv("MYSQL_POOL_SIZE", "3")),
+    max_overflow=int(os.getenv("MYSQL_MAX_OVERFLOW", "5")),
 )
 
 async_session_factory = async_sessionmaker(
