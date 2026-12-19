@@ -1,4 +1,4 @@
-/* Match-3 Mini-Game: 'Угощения для питомца' (60 Looping Levels, Smooth GPU Animations, Strictly Zero Emojis) */
+/* Match-3 Mini-Game: 'Угощения для питомца' (100 Looping Levels, Smooth GPU Animations, Strictly Zero Emojis) */
 (function () {
   const DEFAULT_TREATS = [
     { id: 0, key: "berry", label: "Клубничка", image_url: "/static/assets/treats/berry.webp", color: "#E26674" },
@@ -785,7 +785,7 @@
               <img src="${esc(TOOL_ASSETS.rules)}" alt="" class="m3-rules-icon" />
               <div>
                 <h3 class="m3-rules-title">Правила и опыт</h3>
-                <p class="m3-rules-sub">Угощения для питомца · 60 уровней по кругу</p>
+                <p class="m3-rules-sub">Угощения для питомца · ${g.total_levels} уровней по кругу</p>
               </div>
             </div>
             <button type="button" class="sheet-close-btn" id="m3-close-rules" aria-label="Закрыть">${icons.close}</button>
@@ -821,7 +821,7 @@
                   Опыт начисляется активному питомцу${pet ? ` (<strong>${esc(pet.name)}</strong>, ур. ${pet.level})` : ""}. После лимита 3/3 можно играть дальше без ограничений ради рекорда и нового круга.
                 </p>
                 <div class="m3-rules-progress-line">
-                  <span>Твой прогресс: <strong>Круг ${g.cycle} · Ур. ${g.current_level}/60</strong></span>
+                  <span>Твой прогресс: <strong>Круг ${g.cycle} · Ур. ${g.current_level}/${g.total_levels}</strong></span>
                   ${g.has_partner ? `<span>${esc(partnerName)}: <strong>Ур. ${g.partner_level || 1}</strong></span>` : ""}
                 </div>
               </div>
@@ -1677,7 +1677,7 @@
 
         const cycleNote =
           rw && rw.cycle_completed
-            ? `<div class="m3-cycle-banner">Все 60 уровней пройдены! Открыт Круг ${gameData.cycle}</div>`
+            ? `<div class="m3-cycle-banner">Все ${gameData.total_levels} уровней пройдены! Открыт Круг ${gameData.cycle}</div>`
             : "";
 
         modal.innerHTML = `

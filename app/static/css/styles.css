@@ -6497,6 +6497,40 @@ body.game-open {
   touch-action: none;
 }
 
+.m3-board.size-8 {
+  gap: 3px;
+}
+
+.m3-board.size-8 .m3-cell {
+  border-radius: 9px;
+}
+
+.m3-board.size-8 .m3-ice-pane {
+  border-radius: 7px;
+  padding: 1.5px;
+}
+
+.m3-board.size-8 .m3-ice-pane svg {
+  width: 9px;
+  height: 9px;
+}
+
+.m3-board.size-8 .m3-tile {
+  width: 90%;
+  height: 90%;
+}
+
+.m3-board.size-8 .m3-special-tag {
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+}
+
+.m3-board.size-8 .m3-special-tag svg {
+  width: 9px;
+  height: 9px;
+}
+
 .m3-board.shuffling .m3-tile {
   transform: scale(0.55) rotate(16deg);
   opacity: 0.4;

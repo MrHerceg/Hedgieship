@@ -2207,7 +2207,7 @@
                   ${
                     state.match3Summary
                       ? `Ур. ${state.match3Summary.current_level} · Опыт ${state.match3Summary.rewarded_today}/${state.match3Summary.rewarded_cap}`
-                      : "Три в ряд · 60 уровней"
+                      : "Три в ряд · 100 уровней"
                   }
                 </span>
               </span>

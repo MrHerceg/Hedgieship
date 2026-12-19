@@ -1,4 +1,4 @@
-"""Match-3 mini-game 'Угощения для питомца': 60 looping levels, per-user progress, daily XP cap & Duet Bonus."""
+"""Match-3 mini-game 'Угощения для питомца': 100 looping levels with progressive difficulty, per-user progress, daily XP cap & Duet Bonus."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from app.services.pet_logic import (
     serialize_pet_state,
 )
 
-MATCH3_TOTAL_LEVELS = 60
+MATCH3_TOTAL_LEVELS = 100
 MATCH3_DAILY_REWARD_CAP = 3
 MATCH3_XP_PER_LEVEL = 10
 MATCH3_DUET_BONUS_XP = 15
@@ -46,6 +46,10 @@ CHAPTER_NAMES: list[tuple[int, int, str]] = [
     (31, 40, "Снежная веранда"),
     (41, 50, "Звёздная кофейня"),
     (51, 60, "Праздничный стол"),
+    (61, 70, "Хрустальная оранжерея"),
+    (71, 80, "Карамельный замок"),
+    (81, 90, "Северное сияние"),
+    (91, 100, "Королевский пир"),
 ]
 
 
@@ -57,143 +61,311 @@ def _chapter_title(level_num: int) -> str:
 
 
 def _make_board_layout(size: int, pattern: str) -> list[list[int]]:
-    """Generate a playable board mask (1 = active cell, 0 = cutout)."""
+    """Generate a symmetric playable board mask (1 = active cell, 0 = cutout) for sizes 6, 7, 8."""
     mask = [[1 for _ in range(size)] for _ in range(size)]
+    n = size
+    mid = n // 2
+
     if pattern == "corners":
-        mask[0][0] = mask[0][size - 1] = mask[size - 1][0] = mask[size - 1][size - 1] = 0
-    elif pattern == "heart" and size >= 6:
-        # Soft cozy heart silhouette
-        mask[0][0] = mask[0][size - 1] = 0
-        mask[0][size // 2] = 0
-        mask[size - 1][0] = mask[size - 1][1] = 0
-        mask[size - 1][size - 1] = mask[size - 1][size - 2] = 0
-        if size >= 7:
-            mask[size - 2][0] = mask[size - 2][size - 1] = 0
-    elif pattern == "diamond" and size >= 7:
-        for r, c in ((0, 0), (0, 1), (1, 0), (0, 5), (0, 6), (1, 6), (5, 0), (6, 0), (6, 1), (5, 6), (6, 5), (6, 6)):
+        for r, c in ((0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1)):
             mask[r][c] = 0
-    elif pattern == "ribbon" and size >= 7:
-        mask[0][3] = mask[6][3] = mask[3][0] = mask[3][6] = 0
+    elif pattern == "heart" and n >= 6:
+        mask[0][0] = mask[0][n - 1] = 0
+        if n % 2 == 1:
+            mask[0][mid] = 0
+        elif n >= 8:
+            mask[0][mid - 1] = mask[0][mid] = 0
+        mask[n - 1][0] = mask[n - 1][1] = 0
+        mask[n - 1][n - 1] = mask[n - 1][n - 2] = 0
+        if n >= 7:
+            mask[n - 2][0] = mask[n - 2][n - 1] = 0
+        if n >= 8:
+            mask[n - 1][2] = mask[n - 1][n - 3] = 0
+            mask[n - 2][1] = mask[n - 2][n - 2] = 0
+            mask[n - 3][0] = mask[n - 3][n - 1] = 0
+    elif pattern == "diamond" and n >= 7:
+        for r, c in (
+            (0, 0), (0, 1), (1, 0),
+            (0, n - 2), (0, n - 1), (1, n - 1),
+            (n - 2, 0), (n - 1, 0), (n - 1, 1),
+            (n - 2, n - 1), (n - 1, n - 2), (n - 1, n - 1),
+        ):
+            mask[r][c] = 0
+    elif pattern == "ribbon" and n >= 7:
+        if n % 2 == 1:
+            for r, c in ((0, mid), (n - 1, mid), (mid, 0), (mid, n - 1)):
+                mask[r][c] = 0
+        else:
+            for r, c in (
+                (0, mid - 1), (0, mid),
+                (n - 1, mid - 1), (n - 1, mid),
+                (mid - 1, 0), (mid, 0),
+                (mid - 1, n - 1), (mid, n - 1),
+            ):
+                mask[r][c] = 0
+    elif pattern == "hourglass" and n >= 7:
+        if n % 2 == 1:
+            for r in (mid - 1, mid, mid + 1):
+                mask[r][0] = mask[r][n - 1] = 0
+        else:
+            for r, c in (
+                (mid - 1, 0), (mid, 0), (mid - 1, n - 1), (mid, n - 1),
+                (0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1),
+            ):
+                mask[r][c] = 0
+    elif pattern == "arch" and n >= 7:
+        mask[0][0] = mask[0][n - 1] = 0
+        if n % 2 == 1:
+            for c in (mid - 1, mid, mid + 1):
+                mask[n - 1][c] = 0
+        else:
+            for r in (n - 2, n - 1):
+                mask[r][mid - 1] = mask[r][mid] = 0
+    elif pattern == "center_hole" and n >= 7:
+        if n % 2 == 1:
+            mask[mid][mid] = 0
+        else:
+            for r in (mid - 1, mid):
+                for c in (mid - 1, mid):
+                    mask[r][c] = 0
     return mask
 
 
-def _make_ice_map(size: int, mask: list[list[int]], ice_pattern: str, layers: int = 1) -> list[list[int]]:
-    """Generate frost/ice obstacle layer (0 = clear, 1 = thin ice, 2 = thick ice)."""
+def _make_ice_map(
+    size: int,
+    mask: list[list[int]],
+    ice_pattern: str,
+    layers: int = 1,
+    core_layers: int | None = None,
+) -> list[list[int]]:
+    """Generate frost/ice obstacle layer (0 = clear, 1 = thin ice, 2 = thick ice, plus mixed-layer cores)."""
     ice = [[0 for _ in range(size)] for _ in range(size)]
     if ice_pattern == "none" or layers <= 0:
         return ice
 
-    mid = size // 2
+    n = size
+    mid = n // 2
+    base_layer = max(1, min(2, layers))
+    inner_layer = max(base_layer, min(2, core_layers)) if core_layers is not None else base_layer
+
+    def paint(coords: list[tuple[int, int]], lvl_val: int) -> None:
+        for r, c in coords:
+            if 0 <= r < n and 0 <= c < n and mask[r][c] == 1:
+                ice[r][c] = max(ice[r][c], lvl_val)
+
     if ice_pattern == "center_4":
-        coords = [(mid - 1, mid - 1), (mid - 1, mid), (mid, mid - 1), (mid, mid)]
+        r0 = mid - 1
+        c0 = mid - 1
+        paint([(r0, c0), (r0, c0 + 1), (r0 + 1, c0), (r0 + 1, c0 + 1)], base_layer)
     elif ice_pattern == "center_band":
-        coords = [(mid, c) for c in range(1, size - 1)]
+        paint([(mid, c) for c in range(1, n - 1)], base_layer)
     elif ice_pattern == "two_rows":
-        coords = [(r, c) for r in (mid - 1, mid + 1) for c in range(1, size - 1)]
+        rows = (mid - 1, mid + 1) if n <= 7 else (2, n - 3)
+        paint([(r, c) for r in rows for c in range(1, n - 1)], base_layer)
     elif ice_pattern == "plus":
-        coords = [(mid, c) for c in range(1, size - 1)] + [(r, mid) for r in range(1, size - 1)]
+        cols = [mid] if n % 2 == 1 else [mid - 1, mid]
+        rows = [mid] if n % 2 == 1 else [mid - 1, mid]
+        coords = [(r, c) for r in rows for c in range(1, n - 1)] + [(r, c) for r in range(1, n - 1) for c in cols]
+        paint(coords, base_layer)
+    elif ice_pattern == "x_cross":
+        coords = [(i, i) for i in range(1, n - 1)] + [(i, n - 1 - i) for i in range(1, n - 1)]
+        paint(coords, base_layer)
+    elif ice_pattern == "twin_pillars":
+        coords = [(r, c) for r in range(1, n - 1) for c in (1, n - 2)]
+        paint(coords, base_layer)
     elif ice_pattern == "checker_mid":
-        coords = [
-            (r, c)
-            for r in range(1, size - 1)
-            for c in range(1, size - 1)
-            if (r + c) % 2 == 0
-        ]
+        coords = [(r, c) for r in range(1, n - 1) for c in range(1, n - 1) if (r + c) % 2 == 0]
+        paint(coords, base_layer)
     elif ice_pattern == "frame_inner":
         coords = [
             (r, c)
-            for r in range(1, size - 1)
-            for c in range(1, size - 1)
-            if r in (1, size - 2) or c in (1, size - 2)
+            for r in range(1, n - 1)
+            for c in range(1, n - 1)
+            if r in (1, n - 2) or c in (1, n - 2)
         ]
+        paint(coords, base_layer)
     elif ice_pattern == "bottom_strip":
-        coords = [(r, c) for r in (size - 2, size - 1) for c in range(size)]
-    else:
-        coords = []
+        c_lo = 1 if n >= 8 else 0
+        c_hi = n - 1 if n >= 8 else n
+        coords = [(r, c) for r in (n - 2, n - 1) for c in range(c_lo, c_hi)]
+        paint(coords, base_layer)
+    elif ice_pattern == "fortress":
+        # Cozy 1-layer outer moat around a 2-layer inner frost core
+        core_lo = 2
+        core_hi = n - 2
+        core_coords = [(r, c) for r in range(core_lo, core_hi) for c in range(core_lo, core_hi)]
+        moat_coords = (
+            [(1, c) for c in range(core_lo, core_hi)]
+            + [(n - 2, c) for c in range(core_lo, core_hi)]
+            + [(r, 1) for r in range(core_lo, core_hi)]
+            + [(r, n - 2) for r in range(core_lo, core_hi)]
+        )
+        paint(moat_coords, 1)
+        paint(core_coords, inner_layer)
+    elif ice_pattern == "double_ring":
+        ring_coords = [
+            (r, c)
+            for r in range(1, n - 1)
+            for c in range(1, n - 1)
+            if r in (1, n - 2) or c in (1, n - 2)
+        ]
+        if n % 2 == 1:
+            core_coords = [(r, c) for r in range(mid - 1, mid + 2) for c in range(mid - 1, mid + 2)]
+        else:
+            # Symmetric 12-cell core on 8x8 (2x2 center + 4 twin arms around it)
+            core_coords = [
+                (r, c)
+                for r in range(mid - 2, mid + 2)
+                for c in range(mid - 2, mid + 2)
+                if not (r in (mid - 2, mid + 1) and c in (mid - 2, mid + 1))
+            ]
+        paint(ring_coords, 1)
+        paint(core_coords, inner_layer)
+    elif ice_pattern == "full_frost":
+        inner_all = [(r, c) for r in range(1, n - 1) for c in range(1, n - 1)]
+        paint(inner_all, 1)
+        if inner_layer >= 2:
+            if n % 2 == 1:
+                paint([(r, c) for r in range(mid - 1, mid + 2) for c in range(mid - 1, mid + 2)], 2)
+            else:
+                paint(
+                    [
+                        (r, c)
+                        for r in range(mid - 2, mid + 2)
+                        for c in range(mid - 2, mid + 2)
+                        if not (r in (mid - 2, mid + 1) and c in (mid - 2, mid + 1))
+                    ],
+                    2,
+                )
 
-    for r, c in coords:
-        if 0 <= r < size and 0 <= c < size and mask[r][c] == 1:
-            ice[r][c] = layers
     return ice
 
 
 def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
-    """Return balanced, deterministic level definition for level 1..60 (and looping cycle >= 1)."""
+    """Return balanced, deterministic level definition for level 1..100 with smooth difficulty scaling."""
     lvl = max(1, min(MATCH3_TOTAL_LEVELS, int(level_num)))
     cyc = max(1, int(cycle))
-    # Gentle bonus challenge on subsequent cycles without making levels unfair
-    cycle_bump = min(6, (cyc - 1) * 2)
+    tier = (lvl - 1) // 10  # 0..9 across 10 chapters
+    pos = (lvl - 1) % 10    # 0..9 inside chapter (9 = chapter finale)
+    is_boss = pos == 9
 
-    if lvl <= 9:
+    # Gentle bonus challenge on subsequent cycles (Круг 2, Круг 3...)
+    cycle_bump = min(8, (cyc - 1) * 2)
+
+    # 1) Progressive board size & treat variety
+    if lvl <= 10:
         size = 6
         treat_count = 4 if lvl <= 4 else 5
     elif lvl <= 30:
         size = 7
         treat_count = 5
-    else:
+    elif lvl <= 70:
         size = 7
         treat_count = 6
+    else:
+        size = 8
+        treat_count = 6
 
-    # Board shape variety (special shapes on milestone levels)
-    if lvl in (10, 30, 50, 60):
+    # 2) Progressive board silhouettes (classic full boards + shaped milestones)
+    if lvl in (10, 30, 50, 70, 100):
         board_pattern = "heart"
-    elif lvl in (20, 40):
+    elif lvl in (20, 60, 80):
         board_pattern = "diamond"
-    elif lvl in (15, 25, 35, 45, 55):
-        board_pattern = "corners"
-    elif lvl in (18, 38, 48):
-        board_pattern = "ribbon"
+    elif lvl in (40, 90):
+        board_pattern = "center_hole"
+    elif pos == 4 and lvl >= 15:
+        board_pattern = "corners" if tier % 2 == 1 else "hourglass"
+    elif pos == 7 and lvl >= 18:
+        board_pattern = "ribbon" if tier % 2 == 1 else "arch"
+    elif pos == 2 and lvl >= 43:
+        board_pattern = "center_hole" if tier % 2 == 0 else "corners"
     else:
         board_pattern = "full"
 
     mask = _make_board_layout(size, board_pattern)
 
-    # Ice obstacle variety starting at Level 5, double-layer ice from Level 26
+    # 3) Progressive ice obstacles across 10 tiers
     ice_pattern = "none"
     ice_layers = 0
+    core_layers: int | None = None
+
     if lvl >= 5:
-        mod = lvl % 6
         if lvl in (5, 7, 9):
             ice_pattern, ice_layers = "center_4", 1
         elif lvl in (6, 8):
             ice_pattern, ice_layers = "none", 0
         elif lvl == 10:
             ice_pattern, ice_layers = "center_band", 1
-        elif 11 <= lvl <= 25:
-            patterns = ["none", "center_band", "center_4", "plus", "bottom_strip", "checker_mid"]
-            ice_pattern = patterns[mod]
+        elif lvl <= 20:
+            patterns = ["none", "center_4", "center_band", "x_cross", "plus", "none", "bottom_strip", "checker_mid", "two_rows", "plus"]
+            ice_pattern = patterns[pos]
             ice_layers = 1 if ice_pattern != "none" else 0
-        elif 26 <= lvl <= 45:
-            patterns = ["center_band", "plus", "two_rows", "checker_mid", "frame_inner", "bottom_strip"]
-            ice_pattern = patterns[mod]
-            # Avoid double-layer ice on wide 14-16 cell patterns (frame_inner / bottom_strip)
-            ice_layers = 2 if (lvl % 3 == 0 and ice_pattern not in ("frame_inner", "bottom_strip")) else 1
+        elif lvl <= 30:
+            patterns = ["center_band", "x_cross", "plus", "center_4", "two_rows", "checker_mid", "center_band", "bottom_strip", "frame_inner", "plus"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (3, 6, 9) else 1
+        elif lvl <= 40:
+            patterns = ["center_band", "x_cross", "two_rows", "twin_pillars", "plus", "checker_mid", "bottom_strip", "frame_inner", "two_rows", "fortress"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (2, 4, 8) else 1
+            if ice_pattern == "fortress":
+                ice_layers, core_layers = 1, 2
+        elif lvl <= 50:
+            patterns = ["x_cross", "twin_pillars", "two_rows", "fortress", "checker_mid", "plus", "bottom_strip", "frame_inner", "double_ring", "fortress"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (1, 5) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring") else None
+        elif lvl <= 60:
+            patterns = ["two_rows", "twin_pillars", "fortress", "checker_mid", "x_cross", "double_ring", "bottom_strip", "frame_inner", "fortress", "double_ring"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (0, 4) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring") else None
+        elif lvl <= 70:
+            patterns = ["twin_pillars", "fortress", "two_rows", "double_ring", "checker_mid", "fortress", "frame_inner", "double_ring", "full_frost", "double_ring"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (0, 2) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring", "full_frost") else None
+        elif lvl <= 80:
+            # 8x8 begins: slightly cleaner patterns on Lv 71-72 to introduce the bigger board, then ramp up
+            patterns = ["center_band", "plus", "twin_pillars", "x_cross", "fortress", "two_rows", "checker_mid", "double_ring", "fortress", "double_ring"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (1, 3, 5) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring") else None
+        elif lvl <= 90:
+            patterns = ["twin_pillars", "fortress", "two_rows", "checker_mid", "double_ring", "x_cross", "fortress", "frame_inner", "full_frost", "double_ring"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (0, 2, 5) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring", "full_frost") else None
         else:
-            patterns = ["plus", "two_rows", "checker_mid", "frame_inner", "bottom_strip", "center_band"]
-            ice_pattern = patterns[mod]
-            ice_layers = 2 if (lvl % 2 == 0 and ice_pattern not in ("frame_inner", "bottom_strip")) else 1
+            # Chapter 10 (91..100): Grandmaster Finale
+            patterns = ["fortress", "two_rows", "double_ring", "twin_pillars", "full_frost", "fortress", "checker_mid", "double_ring", "full_frost", "double_ring"]
+            ice_pattern = patterns[pos]
+            ice_layers = 2 if pos in (1, 3, 6) else 1
+            core_layers = 2 if ice_pattern in ("fortress", "double_ring", "full_frost") else None
 
-    ice_map = _make_ice_map(size, mask, ice_pattern, ice_layers)
-    # Never leave double-layer ice on hard-to-reach 2-neighbor edge/corner cells (e.g. heart tips)
-    if ice_layers >= 2:
-        for r in range(size):
-            for c in range(size):
-                if ice_map[r][c] >= 2:
-                    neighbors = sum(
-                        1
-                        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
-                        if 0 <= r + dr < size and 0 <= c + dc < size and mask[r + dr][c + dc] == 1
-                    )
-                    if neighbors <= 2:
-                        ice_map[r][c] = 1
+    ice_map = _make_ice_map(size, mask, ice_pattern, ice_layers, core_layers=core_layers)
+
+    # Fairness guard: never leave double-layer ice on hard-to-reach 2-neighbor edge/corner cells
+    for r in range(size):
+        for c in range(size):
+            if ice_map[r][c] >= 2:
+                neighbors = sum(
+                    1
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+                    if 0 <= r + dr < size and 0 <= c + dc < size and mask[r + dr][c + dc] == 1
+                )
+                if neighbors <= 2:
+                    ice_map[r][c] = 1
+
     ice_cells = sum(1 for row in ice_map for v in row if v > 0)
+    ice_hits = sum(v for row in ice_map for v in row)
+    has_thick_ice = any(v >= 2 for row in ice_map for v in row)
 
-    # Build goals: mix of treat collection and ice melting
+    # 4) Progressive goals (1..3 goals per level, deterministically varied treats)
     goals: list[dict[str, Any]] = []
     if ice_cells > 0:
         goals.append({"type": "ice", "target": ice_cells, "label": "Льдинки"})
 
-    # Pick 1 or 2 treats deterministically per level
     t1 = (lvl * 2 - 1) % treat_count
     t2 = (t1 + 2) % treat_count
     t3 = (t1 + 4) % treat_count
@@ -203,39 +375,78 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
         goals.append({"type": "treat", "treat_id": t1, "target": base_amt})
         if lvl >= 3:
             goals.append({"type": "treat", "treat_id": t2, "target": 10 + cycle_bump})
-        moves = 18 + (lvl % 2) * 2
     elif lvl <= 10:
         amt1 = 12 + (lvl - 4) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
         if ice_cells == 0:
             goals.append({"type": "treat", "treat_id": t2, "target": amt1})
-        moves = 20 if ice_cells > 0 else 19
-    elif lvl <= 25:
-        amt1 = 14 + (lvl - 10) // 2 + cycle_bump
+    elif lvl <= 20:
+        amt1 = 14 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_cells <= 6:
+        if ice_cells <= 6 or is_boss:
             goals.append({"type": "treat", "treat_id": t2, "target": max(12, amt1 - 2)})
-        moves = 21 + (2 if ice_cells >= 9 else 0)
-    elif lvl <= 45:
-        amt1 = 15 + (lvl - 25) // 3 + cycle_bump
+    elif lvl <= 30:
+        amt1 = 16 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_layers == 1:
-            goals.append({"type": "treat", "treat_id": t2, "target": max(13, amt1 - 2)})
-        moves = 23 + (3 if ice_layers == 2 else 0)
+        if ice_hits <= 14 or is_boss:
+            goals.append({"type": "treat", "treat_id": t2, "target": max(13, amt1 - 3)})
+    elif lvl <= 50:
+        amt1 = 15 + tier + (pos // 3) + cycle_bump
+        goals.append({"type": "treat", "treat_id": t1, "target": amt1})
+        if ice_hits <= 18 or is_boss:
+            goals.append({"type": "treat", "treat_id": t2, "target": max(13, amt1 - 3)})
+    elif lvl <= 70:
+        amt1 = 17 + (tier - 4) * 2 + (pos // 3) + cycle_bump
+        goals.append({"type": "treat", "treat_id": t1, "target": amt1})
+        if ice_hits <= 24 or is_boss or pos in (3, 6):
+            goals.append({"type": "treat", "treat_id": t2, "target": max(14, amt1 - 3)})
+        if ice_cells == 0:
+            goals.append({"type": "treat", "treat_id": t3, "target": max(14, amt1 - 4)})
+    elif lvl <= 80:
+        # 8x8 Chapter 8: larger board allows higher treat goals
+        amt1 = 22 + (pos // 2) + cycle_bump
+        goals.append({"type": "treat", "treat_id": t1, "target": amt1})
+        if ice_hits <= 30 or is_boss or pos in (2, 5, 8):
+            goals.append({"type": "treat", "treat_id": t2, "target": max(18, amt1 - 4)})
+    elif lvl <= 90:
+        amt1 = 25 + (pos // 2) + cycle_bump
+        goals.append({"type": "treat", "treat_id": t1, "target": amt1})
+        if ice_hits <= 36 or is_boss or pos in (1, 4, 7):
+            goals.append({"type": "treat", "treat_id": t2, "target": max(20, amt1 - 4)})
     else:
-        amt1 = 16 + (lvl - 45) // 3 + cycle_bump
+        # Chapter 10 (91..100): Grandmaster Finale
+        amt1 = 27 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if lvl == 60 or ice_layers == 1:
-            goals.append({"type": "treat", "treat_id": t2, "target": max(14, amt1 - 2)})
-        if lvl in (54, 58, 60) and ice_cells <= 10:
-            goals.append({"type": "treat", "treat_id": t3, "target": 12 + cycle_bump})
-        moves = 25 + (3 if ice_layers == 2 else 0)
+        if ice_hits <= 42 or is_boss or pos % 2 == 1:
+            goals.append({"type": "treat", "treat_id": t2, "target": max(22, amt1 - 4)})
 
-    # Extra generous +2 moves on Cycle 2+ to keep it cozy
+    # 5) Smoothly calibrated move budget: rises for larger boards/heavy ice, tightens relative to work with level
+    if lvl <= 4:
+        moves = 18 + (lvl % 2) * 2
+    elif lvl <= 10:
+        moves = 20 if ice_cells > 0 else 19
+    else:
+        num_treat_goals = sum(1 for g in goals if g["type"] == "treat")
+        base_treat_total = sum(int(g["target"]) for g in goals if g["type"] == "treat") - cycle_bump * num_treat_goals
+        # 8x8 boards clear ~15% more tiles per cascade; higher tiers tighten pressure smoothly
+        treat_w = 0.85 if treat_count <= 5 else 1.0
+        board_eff = 1.0 if size <= 7 else 1.15
+        effort = (ice_hits * 1.12 + base_treat_total * treat_w * (0.68 if ice_hits > 0 else 0.96)) / board_eff
+        # Target effort-per-move ramps smoothly from ~1.04 at Lv 11 to ~2.45 at Lv 100
+        progress = (lvl - 11) / 89.0
+        target_pressure = 1.04 + progress * 1.38 + (0.08 if is_boss else 0.0)
+        raw_moves = round(effort / target_pressure)
+        # Keep cozy playable bounds per board tier
+        min_moves = 19 if size == 7 else 22
+        max_moves = 25 if lvl <= 30 else (28 if size == 7 else 30)
+        shape_pad = 1 if board_pattern == "center_hole" and lvl >= 70 else 0
+        moves = max(min_moves, min(max_moves, raw_moves + shape_pad + (1 if has_thick_ice and lvl < 45 else 0)))
+
+    # Slight +1 move cushion on Cycle 2+ while treat goals step up by cycle_bump
     if cyc >= 2:
-        moves += 2
+        moves += 1
 
-    target_score = 450 + lvl * 28 + (ice_cells * 35)
+    target_score = 450 + lvl * 34 + (ice_hits * 32) + (150 if is_boss else 0)
 
     return {
         "level": lvl,
@@ -403,7 +614,7 @@ async def complete_match3_level(
     moves_left: int,
     stars: int,
 ) -> dict[str, Any]:
-    """Record completion of current Match-3 level, advance 1..60 loop, and grant daily XP / Duet Bonus."""
+    """Record completion of current Match-3 level, advance 1..100 loop, and grant daily XP / Duet Bonus."""
     today = settings.today_local()
 
     # Lock Pet row first to serialize daily cap & duet bonus checks across both partners
@@ -418,7 +629,7 @@ async def complete_match3_level(
     clean_score = max(0, min(500000, int(score)))
     clean_stars = max(1, min(3, int(stars)))
 
-    # Advance personal 1..60 looping level progression
+    # Advance personal 1..100 looping level progression
     cycle_completed = False
     if user_prog.current_level >= MATCH3_TOTAL_LEVELS:
         user_prog.current_level = 1

@@ -1,4 +1,4 @@
-"""Mini-game REST endpoints for 'Угощения для питомца' (Match-3, 60 looping levels)."""
+"""Mini-game REST endpoints for 'Угощения для питомца' (Match-3, 100 looping levels)."""
 
 from __future__ import annotations
 
@@ -12,14 +12,14 @@ from app.api.common import require_couple
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
-from app.services.match3_logic import complete_match3_level, get_match3_state
+from app.services.match3_logic import MATCH3_TOTAL_LEVELS, complete_match3_level, get_match3_state
 from app.services.notifier import format_space_notification, send_telegram_message
 
 router = APIRouter(prefix="/game", tags=["game"])
 
 
 class CompleteMatch3Request(BaseModel):
-    level: int = Field(..., ge=1, le=60)
+    level: int = Field(..., ge=1, le=MATCH3_TOTAL_LEVELS)
     cycle: int = Field(default=1, ge=1, le=999)
     score: int = Field(default=0, ge=0, le=500000)
     moves_left: int = Field(default=0, ge=0, le=100)

@@ -446,7 +446,7 @@ class QuestClaim(Base):
 
 
 class Match3UserProgress(Base):
-    """Per-user looping 60-level Match-3 progress within a space."""
+    """Per-user looping 100-level Match-3 progress within a space."""
 
     __tablename__ = "match3_user_progress"
     __table_args__ = (UniqueConstraint("couple_id", "user_id", name="uq_match3_couple_user"),)
@@ -458,7 +458,7 @@ class Match3UserProgress(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    current_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1..60
+    current_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1..100
     cycle: Mapped[int] = mapped_column(Integer, default=1, nullable=False)  # 1, 2, ...
     total_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     best_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
