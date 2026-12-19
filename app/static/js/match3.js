@@ -1,4 +1,4 @@
-/* Match-3 Mini-Game: 'Угощения для питомца' (60 Looping Levels, Strictly Zero Emojis) */
+/* Match-3 Mini-Game: 'Угощения для питомца' (60 Looping Levels, Smooth GPU Animations, Strictly Zero Emojis) */
 (function () {
   const DEFAULT_TREATS = [
     { id: 0, key: "berry", label: "Клубничка", image_url: "/static/assets/treats/berry.webp", color: "#E26674" },
@@ -9,19 +9,27 @@
     { id: 5, key: "acorn", label: "Орешек", image_url: "/static/assets/treats/acorn.webp", color: "#B87E52" },
   ];
 
+  const TOOL_ASSETS = {
+    mallet: "/static/assets/treats/tool_mallet.webp",
+    shuffle: "/static/assets/treats/tool_shuffle.webp",
+    hint: "/static/assets/treats/tool_hint.webp",
+    restart: "/static/assets/treats/tool_restart.webp",
+    rules: "/static/assets/treats/tool_rules.webp",
+  };
+
   let nextTileUid = 1;
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  function preloadTreatSprites(treats) {
-    (treats || DEFAULT_TREATS).forEach((t) => {
-      if (t && t.image_url) {
-        const img = new Image();
-        img.decoding = "async";
-        img.src = t.image_url;
-      }
+  function preloadSprites(treats) {
+    const urls = (treats || DEFAULT_TREATS).map((t) => t && t.image_url).concat(Object.values(TOOL_ASSETS));
+    urls.forEach((u) => {
+      if (!u) return;
+      const img = new Image();
+      img.decoding = "async";
+      img.src = u;
     });
   }
 
@@ -38,7 +46,7 @@
     } = opts;
     if (!overlayEl) return;
 
-    preloadTreatSprites(DEFAULT_TREATS);
+    preloadSprites(DEFAULT_TREATS);
 
     let closed = false;
     let gameData = null;
@@ -57,8 +65,13 @@
     let selected = null;
     let hintPair = null;
     let hintTimer = null;
-    let helpOpen = false;
     let pointerState = null;
+
+    // Cozy free per-level helper tools
+    let malletUses = 1;
+    let shuffleUses = 2;
+    let malletMode = false;
+    let rulesOpen = false;
 
     function clearHintTimer() {
       if (hintTimer) {
@@ -78,17 +91,19 @@
     overlayEl.classList.remove("hidden");
     document.body.classList.add("game-open");
     overlayEl.innerHTML = `
+      <div class="m3-backdrop-art" aria-hidden="true"></div>
       <div class="m3-shell">
-        <div class="m3-topbar">
-          <div class="m3-title-col">
-            <span class="m3-title">Угощения для питомца</span>
-            <span class="m3-subtitle">Загружаем уровень...</span>
-          </div>
-          <button type="button" class="m3-icon-btn" id="m3-close-loading" aria-label="Закрыть">${icons.close}</button>
+        <div class="m3-header-nav">
+          <button type="button" class="m3-nav-pill" id="m3-close-loading" aria-label="Выйти">
+            ${icons.chevronLeft}
+            <span>Назад</span>
+          </button>
+          <span class="m3-loading-title">Угощения</span>
+          <span class="m3-nav-spacer"></span>
         </div>
         <div class="m3-loading-box">
           <div class="m3-loading-spinner"></div>
-          <span>Готовим угощения...</span>
+          <span>Готовим угощения для питомца...</span>
         </div>
       </div>`;
     const closeLoadingBtn = overlayEl.querySelector("#m3-close-loading");
@@ -113,7 +128,6 @@
 
     function findMatchRuns(board) {
       const runs = [];
-      // Horizontal
       for (let r = 0; r < size; r++) {
         let c = 0;
         while (c < size) {
@@ -140,7 +154,6 @@
           c = end;
         }
       }
-      // Vertical
       for (let c = 0; c < size; c++) {
         let r = 0;
         while (r < size) {
@@ -171,7 +184,6 @@
     }
 
     function groupRuns(runs) {
-      // Merge intersecting runs of same treat type into connected groups
       const groups = [];
       const used = new Array(runs.length).fill(false);
 
@@ -239,7 +251,6 @@
             if (!isPlayable(nr, nc) || !board[nr][nc]) continue;
             const a = board[r][c];
             const b = board[nr][nc];
-            // Any swap involving a color bomb or two specials is always valid!
             if (a.special === "color" || b.special === "color" || (a.special && b.special)) {
               moves.push([{ r, c }, { r: nr, c: nc }]);
               continue;
@@ -288,7 +299,6 @@
           return b;
         }
       }
-      // Fallback: build simple non-matching board
       const b = Array.from({ length: size }, () => Array(size).fill(null));
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
@@ -324,29 +334,42 @@
           return;
         }
       }
-      // Match-free regeneration fallback (preserving existing special boosters on the board)
       for (let attempt = 0; attempt < 40; attempt++) {
         for (const [r, c] of coords) {
           const forbidden = new Set();
-          if (c >= 2 && grid[r][c - 1] && grid[r][c - 2] && grid[r][c - 1].special !== "color" && grid[r][c - 2].special !== "color" && grid[r][c - 1].type === grid[r][c - 2].type) {
+          if (
+            c >= 2 &&
+            grid[r][c - 1] &&
+            grid[r][c - 2] &&
+            grid[r][c - 1].special !== "color" &&
+            grid[r][c - 2].special !== "color" &&
+            grid[r][c - 1].type === grid[r][c - 2].type
+          ) {
             forbidden.add(grid[r][c - 1].type);
           }
-          if (r >= 2 && grid[r - 1][c] && grid[r - 2][c] && grid[r - 1][c].special !== "color" && grid[r - 2][c].special !== "color" && grid[r - 1][c].type === grid[r - 2][c].type) {
+          if (
+            r >= 2 &&
+            grid[r - 1][c] &&
+            grid[r - 2][c] &&
+            grid[r - 1][c].special !== "color" &&
+            grid[r - 2][c].special !== "color" &&
+            grid[r - 1][c].type === grid[r - 2][c].type
+          ) {
             forbidden.add(grid[r - 1][c].type);
           }
           const choices = [];
           for (let t = 0; t < treatCount; t++) {
             if (!forbidden.has(t)) choices.push(t);
           }
-          grid[r][c].type = choices.length > 0
-            ? choices[Math.floor(Math.random() * choices.length)]
-            : randomTreatType(treatCount);
+          grid[r][c].type =
+            choices.length > 0
+              ? choices[Math.floor(Math.random() * choices.length)]
+              : randomTreatType(treatCount);
         }
         if (findMatchRuns(grid).length === 0 && findValidMoves(grid).length > 0) {
           return;
         }
       }
-      // Absolute last-resort guarantee: inject a valid 1-swap match on normal cells if still no moves
       if (findValidMoves(grid).length === 0) {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c + 2 < size; c++) {
@@ -381,6 +404,10 @@
       savingVictory = false;
       selected = null;
       hintPair = null;
+      malletUses = 1;
+      shuffleUses = 2;
+      malletMode = false;
+      rulesOpen = false;
       goalsProgress = (cfg.goals || []).map((g) => ({
         ...g,
         current: 0,
@@ -393,15 +420,15 @@
     function scheduleHint() {
       clearHintTimer();
       hintPair = null;
-      if (closed || levelEnded || busy) return;
+      if (closed || levelEnded || busy || malletMode || rulesOpen) return;
       hintTimer = setTimeout(() => {
-        if (closed || levelEnded || busy) return;
+        if (closed || levelEnded || busy || malletMode || rulesOpen) return;
         const valid = findValidMoves(grid);
         if (valid.length > 0) {
           hintPair = valid[0];
           applyHintDOM();
         }
-      }, 4600);
+      }, 4800);
     }
 
     function clearHintDOM() {
@@ -438,6 +465,11 @@
       }
     }
 
+    function getStarMeterPercent() {
+      const targetScore = Math.max(300, (cfg && cfg.target_score) || 600);
+      return Math.min(100, Math.round((score / targetScore) * 100));
+    }
+
     function renderGoalsHtml() {
       return goalsProgress
         .map((g, idx) => {
@@ -448,6 +480,7 @@
               <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
                 <span class="m3-goal-icon is-ice">${icons.snowflake}</span>
                 <span class="m3-goal-num">${done ? icons.check : rem}</span>
+                ${done ? `<span class="m3-goal-done-dot">${icons.check}</span>` : ""}
               </div>`;
           }
           const tr = treats[g.treat_id] || DEFAULT_TREATS[0];
@@ -455,6 +488,7 @@
             <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
               <img class="m3-goal-img" src="${esc(tr.image_url)}" alt="${esc(tr.label)}" />
               <span class="m3-goal-num">${done ? icons.check : rem}</span>
+              ${done ? `<span class="m3-goal-done-dot">${icons.check}</span>` : ""}
             </div>`;
         })
         .join("");
@@ -490,7 +524,8 @@
         </div>`;
     }
 
-    function renderBoardCellsHtml() {
+    function renderBoardCellsHtml(cellStridePx) {
+      const stride = cellStridePx || 52;
       let html = "";
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
@@ -502,12 +537,15 @@
           const tile = grid[r][c];
           const isSel = selected && selected.r === r && selected.c === c;
           const iceCls = iceLvl === 2 ? "ice-2" : iceLvl === 1 ? "ice-1" : "";
+          const dropRows = tile && tile.dropRows > 0 ? Math.min(size + 1, tile.dropRows) : 0;
+          const dropPx = Math.round(dropRows * stride);
+          const dropMs = Math.min(340, 185 + dropRows * 28);
           const dropStyle =
-            tile && tile.dropRows > 0
-              ? `style="--drop-rows: ${Math.min(size, tile.dropRows)};"`
+            dropRows > 0
+              ? `style="--drop-px: -${dropPx}px; --drop-ms: ${dropMs}ms;"`
               : "";
           html += `
-            <div class="m3-cell ${iceCls} ${isSel ? "selected" : ""} ${tile && tile.dropRows > 0 ? "dropping" : ""}" data-r="${r}" data-c="${c}" ${dropStyle}>
+            <div class="m3-cell ${iceCls} ${isSel ? "selected" : ""} ${dropRows > 0 ? "dropping" : ""}" data-r="${r}" data-c="${c}" ${dropStyle}>
               ${iceLvl > 0 ? `<span class="m3-ice-pane level-${iceLvl}" aria-hidden="true">${icons.snowflake}</span>` : ""}
               ${renderTileInnerHtml(tile)}
             </div>`;
@@ -525,19 +563,198 @@
       if (movesPill) movesPill.classList.toggle("low", movesLeft <= 4 && !levelEnded);
       if (scoreEl) scoreEl.textContent = String(score);
       if (goalsEl) goalsEl.innerHTML = renderGoalsHtml();
+
+      const pct = getStarMeterPercent();
+      const fill = overlayEl.querySelector("#m3-star-meter-fill");
+      if (fill) fill.style.width = `${pct}%`;
+      const thresholds = [34, 67, 100];
+      overlayEl.querySelectorAll("[data-star-pip]").forEach((pip, idx) => {
+        pip.classList.toggle("lit", pct >= thresholds[idx]);
+      });
+
+      updateToolsDockDOM();
+    }
+
+    function updateToolsDockDOM() {
+      const mBtn = overlayEl.querySelector("#m3-tool-mallet");
+      const mBadge = overlayEl.querySelector("#m3-mallet-count");
+      const sBtn = overlayEl.querySelector("#m3-tool-shuffle");
+      const sBadge = overlayEl.querySelector("#m3-shuffle-count");
+      const boardWrap = overlayEl.querySelector(".m3-board-wrap");
+      const banner = overlayEl.querySelector("#m3-mallet-banner");
+
+      if (mBtn) {
+        mBtn.classList.toggle("is-armed", malletMode);
+        mBtn.disabled = malletUses <= 0 && !malletMode;
+      }
+      if (mBadge) mBadge.textContent = `×${malletUses}`;
+      if (sBtn) sBtn.disabled = shuffleUses <= 0;
+      if (sBadge) sBadge.textContent = `×${shuffleUses}`;
+      if (boardWrap) boardWrap.classList.toggle("mallet-targeting", malletMode);
+      if (banner) banner.classList.toggle("hidden", !malletMode);
     }
 
     function refreshBoardDOM() {
       const boardEl = overlayEl.querySelector("#m3-board");
       if (!boardEl) return;
-      boardEl.innerHTML = renderBoardCellsHtml();
-      // Reset dropRows flags after render
+      const cellStride = boardEl.clientWidth ? boardEl.clientWidth / size : 52;
+      boardEl.innerHTML = renderBoardCellsHtml(cellStride);
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           if (grid[r][c]) grid[r][c].dropRows = 0;
         }
       }
       updateHudDOM();
+    }
+
+    function syncSelectionDOM() {
+      overlayEl.querySelectorAll(".m3-cell.selected").forEach((el) => el.classList.remove("selected"));
+      if (selected) {
+        const cell = overlayEl.querySelector(`.m3-cell[data-r="${selected.r}"][data-c="${selected.c}"]`);
+        if (cell) cell.classList.add("selected");
+      }
+    }
+
+    // =========================================================================
+    // Smooth 60fps GPU Swap, Particle Burst, Beam & Shockwave Animations
+    // =========================================================================
+    async function animateTileSwap(r1, c1, r2, c2, isValid) {
+      const cellA = overlayEl.querySelector(`.m3-cell[data-r="${r1}"][data-c="${c1}"]`);
+      const cellB = overlayEl.querySelector(`.m3-cell[data-r="${r2}"][data-c="${c2}"]`);
+      const tileA = cellA ? cellA.querySelector(".m3-tile") : null;
+      const tileB = cellB ? cellB.querySelector(".m3-tile") : null;
+      if (!cellA || !cellB || !tileA || !tileB) {
+        await sleep(110);
+        return;
+      }
+
+      const rectA = cellA.getBoundingClientRect();
+      const rectB = cellB.getBoundingClientRect();
+      const dx = rectB.left - rectA.left;
+      const dy = rectB.top - rectA.top;
+
+      // Lift cells above neighbors during glide
+      cellA.style.zIndex = "12";
+      cellB.style.zIndex = "10";
+
+      if (isValid) {
+        tileA.style.transition = "transform 195ms cubic-bezier(0.22, 1, 0.36, 1)";
+        tileB.style.transition = "transform 195ms cubic-bezier(0.22, 1, 0.36, 1)";
+        // Force style flush so transition starts cleanly from (0,0)
+        void tileA.offsetWidth;
+        tileA.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.07)`;
+        tileB.style.transform = `translate3d(${-dx}px, ${-dy}px, 0) scale(0.95)`;
+        await sleep(205);
+      } else {
+        // Elastic invalid swap: slide 68% toward each other then smoothly glide back!
+        tileA.style.transition = "transform 140ms cubic-bezier(0.25, 0.85, 0.45, 1)";
+        tileB.style.transition = "transform 140ms cubic-bezier(0.25, 0.85, 0.45, 1)";
+        void tileA.offsetWidth;
+        tileA.style.transform = `translate3d(${dx * 0.68}px, ${dy * 0.68}px, 0) scale(1.04)`;
+        tileB.style.transform = `translate3d(${-dx * 0.68}px, ${-dy * 0.68}px, 0) scale(0.96)`;
+        await sleep(145);
+        if (closed) return;
+        haptic("impact", "soft");
+        tileA.style.transition = "transform 185ms cubic-bezier(0.34, 1.45, 0.64, 1)";
+        tileB.style.transition = "transform 185ms cubic-bezier(0.34, 1.45, 0.64, 1)";
+        tileA.style.transform = "translate3d(0, 0, 0) scale(1)";
+        tileB.style.transform = "translate3d(0, 0, 0) scale(1)";
+        await sleep(190);
+      }
+
+      cellA.style.zIndex = "";
+      cellB.style.zIndex = "";
+      tileA.style.transition = "";
+      tileB.style.transition = "";
+      tileA.style.transform = "";
+      tileB.style.transform = "";
+    }
+
+    function getCellCenterInFx(r, c) {
+      const fx = overlayEl.querySelector("#m3-board-fx");
+      const cell = overlayEl.querySelector(`.m3-cell[data-r="${r}"][data-c="${c}"]`);
+      if (!fx || !cell) return null;
+      const fxR = fx.getBoundingClientRect();
+      const cR = cell.getBoundingClientRect();
+      return {
+        x: cR.left - fxR.left + cR.width / 2,
+        y: cR.top - fxR.top + cR.height / 2,
+        w: cR.width,
+        h: cR.height,
+        fxW: fxR.width,
+        fxH: fxR.height,
+      };
+    }
+
+    function spawnClearBurstFX(clearKeys, boosterFxList) {
+      const fx = overlayEl.querySelector("#m3-board-fx");
+      if (!fx) return;
+
+      // Spawn booster beams & shockwaves
+      (boosterFxList || []).forEach((bf) => {
+        const pt = getCellCenterInFx(bf.r, bf.c);
+        if (!pt) return;
+        if (bf.kind === "striped_h") {
+          const beam = document.createElement("span");
+          beam.className = "m3-fx-beam is-h";
+          beam.style.top = `${pt.y}px`;
+          beam.style.setProperty("--fx-col", bf.color || "var(--accent)");
+          fx.appendChild(beam);
+          setTimeout(() => beam.remove(), 360);
+        } else if (bf.kind === "striped_v") {
+          const beam = document.createElement("span");
+          beam.className = "m3-fx-beam is-v";
+          beam.style.left = `${pt.x}px`;
+          beam.style.setProperty("--fx-col", bf.color || "var(--accent)");
+          fx.appendChild(beam);
+          setTimeout(() => beam.remove(), 360);
+        } else if (bf.kind === "bomb" || bf.kind === "mallet") {
+          const ring = document.createElement("span");
+          ring.className = `m3-fx-ring ${bf.kind === "mallet" ? "is-mallet" : ""}`;
+          ring.style.left = `${pt.x}px`;
+          ring.style.top = `${pt.y}px`;
+          ring.style.setProperty("--fx-col", bf.color || "var(--accent)");
+          fx.appendChild(ring);
+          setTimeout(() => ring.remove(), 400);
+        }
+      });
+
+      // Spawn pastel burst dots per cleared cell (capped cleanly for 60fps mobile perf)
+      const keysArr = Array.from(clearKeys);
+      const dotsPerCell = keysArr.length > 10 ? 2 : 4;
+      keysArr.forEach((k) => {
+        const [r, c] = k.split(",").map(Number);
+        const pt = getCellCenterInFx(r, c);
+        if (!pt) return;
+        const tile = grid[r] && grid[r][c];
+        const col =
+          tile && tile.special === "color"
+            ? "#b486e8"
+            : tile && treats[tile.type]
+              ? treats[tile.type].color
+              : "#d78ba8";
+        for (let i = 0; i < dotsPerCell; i++) {
+          const ang = (Math.PI * 2 * i) / dotsPerCell + Math.random() * 0.7;
+          const dist = 16 + Math.random() * 18;
+          const dot = document.createElement("span");
+          dot.className = "m3-fx-spark";
+          dot.style.left = `${pt.x}px`;
+          dot.style.top = `${pt.y}px`;
+          dot.style.background = col;
+          dot.style.setProperty("--dx", `${Math.round(Math.cos(ang) * dist)}px`);
+          dot.style.setProperty("--dy", `${Math.round(Math.sin(ang) * dist)}px`);
+          fx.appendChild(dot);
+          setTimeout(() => dot.remove(), 420);
+        }
+        if (ice[r] && ice[r][c] > 0) {
+          const shard = document.createElement("span");
+          shard.className = "m3-fx-ice-shard";
+          shard.style.left = `${pt.x}px`;
+          shard.style.top = `${pt.y}px`;
+          fx.appendChild(shard);
+          setTimeout(() => shard.remove(), 420);
+        }
+      });
     }
 
     function spawnBoardFeedback(text, isCombo = false) {
@@ -552,85 +769,278 @@
       }, 950);
     }
 
+    // =========================================================================
+    // Rules & XP Modal Sheet
+    // =========================================================================
+    function renderRulesModalHtml() {
+      const g = gameData;
+      const pet = getPet ? getPet() : null;
+      const partnerName = g.partner_name || "Партнёр";
+      const capDone = g.rewarded_today >= g.rewarded_cap;
+
+      return `
+        <div class="m3-rules-card">
+          <div class="m3-rules-head">
+            <div class="m3-rules-title-row">
+              <img src="${esc(TOOL_ASSETS.rules)}" alt="" class="m3-rules-icon" />
+              <div>
+                <h3 class="m3-rules-title">Правила и опыт</h3>
+                <p class="m3-rules-sub">Угощения для питомца · 60 уровней по кругу</p>
+              </div>
+            </div>
+            <button type="button" class="sheet-close-btn" id="m3-close-rules" aria-label="Закрыть">${icons.close}</button>
+          </div>
+
+          <div class="m3-rules-scroll">
+            <div class="m3-rules-section">
+              <div class="m3-rules-sec-title">Начисление опыта сегодня</div>
+              <div class="m3-rules-xp-card">
+                <div class="m3-rules-xp-row">
+                  <span>Уровни с опытом (${g.rewarded_cap} в день на пару)</span>
+                  <span class="m3-rules-badge ${capDone ? "done" : ""}">${g.rewarded_today}/${g.rewarded_cap} · +${g.xp_per_level} XP</span>
+                </div>
+                <div class="m3-rules-xp-row">
+                  <span>Бонус дуэта (оба прошли ≥ 1 ур.)</span>
+                  <span class="m3-rules-badge ${g.duet_done ? "done" : ""}">${g.duet_done ? "Получен +15 XP" : "+15 XP"}</span>
+                </div>
+                <div class="m3-rules-duet-status">
+                  <span class="m3-duet-chip ${g.my_played_today ? "ok" : ""}">
+                    ${g.my_played_today ? icons.check : icons.clock}
+                    <span>Ты: ${g.my_played_today ? "сыграно" : "ждём 1 ур."}</span>
+                  </span>
+                  ${
+                    g.has_partner
+                      ? `<span class="m3-duet-chip ${g.partner_played_today ? "ok" : ""}">
+                          ${g.partner_played_today ? icons.check : icons.clock}
+                          <span>${esc(partnerName)}: ${g.partner_played_today ? "сыграно" : "ждём 1 ур."}</span>
+                        </span>`
+                      : `<span class="m3-duet-chip"><span>Пригласите партнёра</span></span>`
+                  }
+                </div>
+                <p class="m3-rules-note">
+                  Опыт начисляется активному питомцу${pet ? ` (<strong>${esc(pet.name)}</strong>, ур. ${pet.level})` : ""}. После лимита 3/3 можно играть дальше без ограничений ради рекорда и нового круга.
+                </p>
+                <div class="m3-rules-progress-line">
+                  <span>Твой прогресс: <strong>Круг ${g.cycle} · Ур. ${g.current_level}/60</strong></span>
+                  ${g.has_partner ? `<span>${esc(partnerName)}: <strong>Ур. ${g.partner_level || 1}</strong></span>` : ""}
+                </div>
+              </div>
+            </div>
+
+            <div class="m3-rules-section">
+              <div class="m3-rules-sec-title">Комбо и бустеры на поле</div>
+              <div class="m3-rules-list">
+                <div class="m3-help-item">
+                  <span class="m3-help-badge">${icons.arrowsH}</span>
+                  <span><strong>4 в ряд</strong> — полосатое угощение (убирает весь ряд или столбец)</span>
+                </div>
+                <div class="m3-help-item">
+                  <span class="m3-help-badge is-bomb">${icons.bolt}</span>
+                  <span><strong>Угол (L / T)</strong> — бомбочка (взрыв области 3×3 и растапливание льда)</span>
+                </div>
+                <div class="m3-help-item">
+                  <span class="m3-help-badge is-star">${icons.sparkleFilled}</span>
+                  <span><strong>5 в ряд</strong> — радужная звёздочка (собирает все фишки выбранного вида)</span>
+                </div>
+                <div class="m3-help-item">
+                  <span class="m3-help-badge">${icons.sparkles}</span>
+                  <span><strong>Два бустера рядом</strong> — поменяй их местами для супер-комбо!</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="m3-rules-section">
+              <div class="m3-rules-sec-title">Бесплатные помощники (каждый уровень)</div>
+              <div class="m3-rules-list">
+                <div class="m3-help-item">
+                  <img src="${esc(TOOL_ASSETS.mallet)}" alt="" class="m3-help-mini-img" />
+                  <span><strong>Молоточек (×1)</strong> — разбивает любую фишку или слой льда без траты хода.</span>
+                </div>
+                <div class="m3-help-item">
+                  <img src="${esc(TOOL_ASSETS.shuffle)}" alt="" class="m3-help-mini-img" />
+                  <span><strong>Перемешать (×2)</strong> — плавно перемешивает поле без траты хода.</span>
+                </div>
+                <div class="m3-help-item">
+                  <img src="${esc(TOOL_ASSETS.hint)}" alt="" class="m3-help-mini-img" />
+                  <span><strong>Подсказка</strong> — бесплатно подсвечивает доступный ход.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-block" id="m3-rules-ok-btn" style="margin-top: 12px;">Понятно, к игре</button>
+        </div>
+      `;
+    }
+
+    function openRulesModal() {
+      if (rulesOpen) return;
+      rulesOpen = true;
+      clearHintTimer();
+      const modal = overlayEl.querySelector("#m3-rules-modal");
+      if (!modal) return;
+      modal.innerHTML = renderRulesModalHtml();
+      modal.classList.remove("hidden");
+
+      const closeFn = () => {
+        haptic("select");
+        rulesOpen = false;
+        modal.classList.add("hidden");
+        modal.innerHTML = "";
+        scheduleHint();
+      };
+      modal.querySelector("#m3-close-rules").addEventListener("click", closeFn);
+      modal.querySelector("#m3-rules-ok-btn").addEventListener("click", closeFn);
+      modal.onclick = (ev) => {
+        if (ev.target === modal) closeFn();
+      };
+    }
+
+    // =========================================================================
+    // Full Storybook Layout Rendering
+    // =========================================================================
     function renderFullShell() {
       const g = gameData;
-      const cycleText = g.cycle > 1 ? `Круг ${g.cycle} · ` : "";
+      const cyclePrefix = g.cycle > 1 ? `КРУГ ${g.cycle} · ` : "";
+      const chapterPct = Math.min(100, Math.max(4, Math.round((cfg.level / Math.max(1, g.total_levels)) * 100)));
       const capReached = g.rewarded_today >= g.rewarded_cap;
-      const duetText = g.duet_done
-        ? "Бонус дуэта +15 XP получен"
+      const duetShort = g.duet_done
+        ? "Дуэт +15 XP"
         : !g.has_partner
-          ? "Пригласите партнёра для бонуса дуэта"
-          : g.my_played_today && !g.partner_played_today
-            ? `Ждём 1 уровень от ${g.partner_name || "партнёра"} (+15 XP)`
-            : !g.my_played_today && g.partner_played_today
-              ? `${g.partner_name || "Партнёр"} уже сыграл(а) — пройди уровень (+15 XP)`
-              : "Бонус дуэта +15 XP: пройдите по 1 уровню оба";
+          ? "Дуэт +15 XP"
+          : g.partner_played_today && !g.my_played_today
+            ? "Дуэт ждёт +15 XP"
+            : g.my_played_today
+              ? "Ждём партнёра"
+              : "Дуэт +15 XP";
 
       overlayEl.innerHTML = `
+        <div class="m3-backdrop-art" aria-hidden="true"></div>
         <div class="m3-shell">
-          <div class="m3-topbar">
-            <div class="m3-title-col">
-              <div class="m3-level-badge">
-                <span>${esc(cycleText)}Уровень ${cfg.level} / ${g.total_levels}</span>
-                <span class="m3-chapter-dot"></span>
-                <span>${esc(cfg.chapter)}</span>
+          <!-- Top Storybook Ribbon Header -->
+          <div class="m3-header-zone">
+            <div class="m3-header-nav">
+              <button type="button" class="m3-nav-pill" id="m3-close-btn" aria-label="Вернуться">
+                ${icons.chevronLeft}
+                <span>Назад</span>
+              </button>
+              <div class="m3-ribbon">
+                <span class="m3-ribbon-medal" aria-hidden="true">${icons.starFilled}</span>
+                <div class="m3-ribbon-body">
+                  <span class="m3-ribbon-lvl">${esc(cyclePrefix)}УРОВЕНЬ ${cfg.level} / ${g.total_levels}</span>
+                  <span class="m3-ribbon-track"><span class="m3-ribbon-fill" style="width: ${chapterPct}%;"></span></span>
+                </div>
               </div>
-              <div class="m3-daily-bar">
-                <span class="m3-daily-pill ${capReached ? "done" : ""}">
-                  ${icons.sparkleFilled}
-                  <span>Опыт сегодня: ${g.rewarded_today}/${g.rewarded_cap} (+${g.xp_per_level} XP)</span>
-                </span>
-                <span class="m3-daily-pill ${g.duet_done ? "done" : ""}">
-                  ${icons.users}
-                  <span>${esc(duetText)}</span>
-                </span>
+              <button type="button" class="m3-nav-circle" id="m3-rules-top-btn" aria-label="Правила и опыт">
+                ${icons.info}
+              </button>
+            </div>
+
+            <h2 class="m3-chapter-heading">${esc(cfg.chapter)}</h2>
+
+            <button type="button" class="m3-status-strip" id="m3-status-strip-btn" aria-label="Подробнее об опыте">
+              <span class="m3-strip-pill ${capReached ? "done" : ""}">
+                ${icons.sparkleFilled}
+                <span>Опыт: ${g.rewarded_today}/${g.rewarded_cap} (+${g.xp_per_level} XP)</span>
+              </span>
+              <span class="m3-strip-pill ${g.duet_done ? "done" : g.partner_played_today && !g.my_played_today ? "alert" : ""}">
+                ${icons.users}
+                <span>${esc(duetShort)}</span>
+                ${g.duet_done ? icons.check : ""}
+              </span>
+            </button>
+          </div>
+
+          <!-- Center Stage: HUD + Warm-Framed Board -->
+          <div class="m3-play-zone">
+            <div class="m3-hud">
+              <div class="m3-moves-box">
+                <span class="m3-hud-corner-badge is-moves" aria-hidden="true">${icons.clock}</span>
+                <span class="m3-hud-label">Ходы</span>
+                <span class="m3-hud-val" id="m3-moves-val">${movesLeft}</span>
+              </div>
+              <div class="m3-goals-box">
+                <span class="m3-hud-label">Цели</span>
+                <div class="m3-goals-row" id="m3-goals-row">${renderGoalsHtml()}</div>
+              </div>
+              <div class="m3-score-box">
+                <span class="m3-hud-corner-badge is-score" aria-hidden="true">${icons.starFilled}</span>
+                <span class="m3-hud-label">Очки</span>
+                <span class="m3-hud-val" id="m3-score-val">${score}</span>
               </div>
             </div>
-            <div class="m3-top-actions">
-              <button type="button" class="m3-icon-btn" id="m3-help-btn" aria-label="Правила бустеров">${icons.sparkles}</button>
-              <button type="button" class="m3-icon-btn" id="m3-restart-btn" aria-label="Начать уровень заново">${icons.rotateCw}</button>
-              <button type="button" class="m3-icon-btn" id="m3-close-btn" aria-label="Закрыть">${icons.close}</button>
+
+            <div class="m3-board-frame">
+              <div class="m3-mallet-banner hidden" id="m3-mallet-banner">
+                <span>Нажмите на любую фишку или льдинку</span>
+                <button type="button" class="m3-mallet-cancel" id="m3-mallet-cancel">Отмена</button>
+              </div>
+              <div class="m3-board-wrap">
+                <div class="m3-board size-${size}" id="m3-board" style="--grid-size: ${size};">
+                  ${renderBoardCellsHtml(52)}
+                </div>
+                <div class="m3-board-fx" id="m3-board-fx" aria-hidden="true"></div>
+                <div class="m3-result-modal hidden" id="m3-result-modal"></div>
+              </div>
+              <div class="m3-star-meter" aria-hidden="true">
+                <div class="m3-star-meter-track">
+                  <div class="m3-star-meter-fill" id="m3-star-meter-fill" style="width: 0%;"></div>
+                </div>
+                <div class="m3-star-pips">
+                  <span class="m3-star-pip" data-star-pip="1">${icons.starFilled}</span>
+                  <span class="m3-star-pip" data-star-pip="2">${icons.starFilled}</span>
+                  <span class="m3-star-pip" data-star-pip="3">${icons.starFilled}</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="m3-help-drawer ${helpOpen ? "" : "hidden"}" id="m3-help-drawer">
-            <div class="m3-help-item">
-              <span class="m3-help-badge">${icons.arrowsH}</span>
-              <span><strong>4 в ряд</strong> — полосатое угощение (убирает ряд или столбец)</span>
-            </div>
-            <div class="m3-help-item">
-              <span class="m3-help-badge is-bomb">${icons.bolt}</span>
-              <span><strong>Угол (L / T)</strong> — бомбочка (взрывает область 3×3)</span>
-            </div>
-            <div class="m3-help-item">
-              <span class="m3-help-badge is-star">${icons.sparkleFilled}</span>
-              <span><strong>5 в ряд</strong> — звёздочка (собирает все угощения выбранного вида)</span>
-            </div>
-          </div>
+          <!-- Cozy Storybook Bottom Helper Dock -->
+          <div class="m3-dock-wrap">
+            <div class="m3-dock-tag">Помощники</div>
+            <div class="m3-dock-grid">
+              <button type="button" class="m3-tool-btn is-warm" id="m3-tool-mallet">
+                <span class="m3-tool-orb">
+                  <img src="${esc(TOOL_ASSETS.mallet)}" alt="Молоточек" />
+                  <span class="m3-tool-count" id="m3-mallet-count">×${malletUses}</span>
+                </span>
+                <span class="m3-tool-label">Молоточек</span>
+              </button>
 
-          <div class="m3-hud">
-            <div class="m3-moves-box">
-              <span class="m3-hud-label">Ходы</span>
-              <span class="m3-hud-val" id="m3-moves-val">${movesLeft}</span>
-            </div>
-            <div class="m3-goals-box">
-              <span class="m3-hud-label">Цели</span>
-              <div class="m3-goals-row" id="m3-goals-row">${renderGoalsHtml()}</div>
-            </div>
-            <div class="m3-score-box">
-              <span class="m3-hud-label">Очки</span>
-              <span class="m3-hud-val" id="m3-score-val">${score}</span>
-            </div>
-          </div>
+              <button type="button" class="m3-tool-btn is-sky" id="m3-tool-shuffle">
+                <span class="m3-tool-orb">
+                  <img src="${esc(TOOL_ASSETS.shuffle)}" alt="Перемешать" />
+                  <span class="m3-tool-count" id="m3-shuffle-count">×${shuffleUses}</span>
+                </span>
+                <span class="m3-tool-label">Мешать</span>
+              </button>
 
-          <div class="m3-board-wrap">
-            <div class="m3-board size-${size}" id="m3-board" style="--grid-size: ${size};">
-              ${renderBoardCellsHtml()}
+              <button type="button" class="m3-tool-btn is-sun" id="m3-tool-hint">
+                <span class="m3-tool-orb">
+                  <img src="${esc(TOOL_ASSETS.hint)}" alt="Подсказка" />
+                  <span class="m3-tool-free-pill">Беспл.</span>
+                </span>
+                <span class="m3-tool-label">Подсказка</span>
+              </button>
+
+              <button type="button" class="m3-tool-btn is-mint" id="m3-tool-restart">
+                <span class="m3-tool-orb">
+                  <img src="${esc(TOOL_ASSETS.restart)}" alt="Заново" />
+                </span>
+                <span class="m3-tool-label">Заново</span>
+              </button>
+
+              <button type="button" class="m3-tool-btn is-lavender" id="m3-tool-rules">
+                <span class="m3-tool-orb">
+                  <img src="${esc(TOOL_ASSETS.rules)}" alt="Правила" />
+                </span>
+                <span class="m3-tool-label">Правила</span>
+              </button>
             </div>
-            <div class="m3-board-fx" id="m3-board-fx" aria-hidden="true"></div>
-            <div class="m3-result-modal hidden" id="m3-result-modal"></div>
           </div>
         </div>
+
+        <div class="m3-rules-modal hidden" id="m3-rules-modal" role="dialog" aria-modal="true"></div>
       `;
 
       overlayEl.querySelector("#m3-close-btn").addEventListener("click", () => {
@@ -638,21 +1048,118 @@
         closeOverlay();
       });
 
-      overlayEl.querySelector("#m3-restart-btn").addEventListener("click", () => {
+      const openRulesHandler = () => {
+        haptic("select");
+        openRulesModal();
+      };
+      overlayEl.querySelector("#m3-rules-top-btn").addEventListener("click", openRulesHandler);
+      overlayEl.querySelector("#m3-status-strip-btn").addEventListener("click", openRulesHandler);
+      overlayEl.querySelector("#m3-tool-rules").addEventListener("click", openRulesHandler);
+
+      overlayEl.querySelector("#m3-tool-restart").addEventListener("click", () => {
         if (busy || savingVictory) return;
         haptic("impact", "light");
         initLevelFromConfig(cfg);
       });
 
-      overlayEl.querySelector("#m3-help-btn").addEventListener("click", () => {
+      overlayEl.querySelector("#m3-tool-hint").addEventListener("click", () => {
+        if (busy || levelEnded) return;
         haptic("select");
-        helpOpen = !helpOpen;
-        const dr = overlayEl.querySelector("#m3-help-drawer");
-        if (dr) dr.classList.toggle("hidden", !helpOpen);
+        malletMode = false;
+        updateToolsDockDOM();
+        const valid = findValidMoves(grid);
+        if (valid.length > 0) {
+          hintPair = valid[0];
+          applyHintDOM();
+        } else {
+          triggerAnimatedShuffle(false);
+        }
+      });
+
+      overlayEl.querySelector("#m3-tool-shuffle").addEventListener("click", () => {
+        if (busy || levelEnded || shuffleUses <= 0) return;
+        haptic("impact", "light");
+        malletMode = false;
+        shuffleUses -= 1;
+        updateToolsDockDOM();
+        triggerAnimatedShuffle(true);
+      });
+
+      overlayEl.querySelector("#m3-tool-mallet").addEventListener("click", () => {
+        if (busy || levelEnded) return;
+        if (malletUses <= 0 && !malletMode) return;
+        haptic("select");
+        malletMode = !malletMode;
+        selected = null;
+        clearHintDOM();
+        syncSelectionDOM();
+        updateToolsDockDOM();
+      });
+
+      overlayEl.querySelector("#m3-mallet-cancel").addEventListener("click", () => {
+        haptic("select");
+        malletMode = false;
+        updateToolsDockDOM();
+        scheduleHint();
       });
 
       const boardEl = overlayEl.querySelector("#m3-board");
       bindBoardPointerEvents(boardEl);
+      updateHudDOM();
+    }
+
+    async function triggerAnimatedShuffle(showBanner) {
+      if (busy || levelEnded) return;
+      busy = true;
+      clearHintTimer();
+      clearHintDOM();
+      selected = null;
+      const boardEl = overlayEl.querySelector("#m3-board");
+      if (showBanner) spawnBoardFeedback("Перемешиваем...", false);
+      if (boardEl) boardEl.classList.add("shuffling");
+      await sleep(190);
+      if (closed) return;
+      shuffleBoardInPlace();
+      refreshBoardDOM();
+      if (boardEl) {
+        boardEl.classList.remove("shuffling");
+        boardEl.classList.add("shuffle-pop");
+        await sleep(230);
+        if (boardEl) boardEl.classList.remove("shuffle-pop");
+      }
+      busy = false;
+      scheduleHint();
+    }
+
+    async function useMalletOnCell(r, c) {
+      if (busy || levelEnded || !isPlayable(r, c) || !grid[r][c] || malletUses <= 0) return;
+      busy = true;
+      malletMode = false;
+      malletUses -= 1;
+      clearHintTimer();
+      clearHintDOM();
+      updateToolsDockDOM();
+      haptic("impact", "medium");
+
+      const clearKeys = new Set([`${r},${c}`]);
+      const tile = grid[r][c];
+      const col = tile && treats[tile.type] ? treats[tile.type].color : "#E5A53D";
+      spawnClearBurstFX(clearKeys, [{ r, c, kind: "mallet", color: col }]);
+      await executeClearSet(clearKeys, [], 1, null, true);
+      await resolveAllCascades(null, null);
+      if (closed) return;
+
+      if (areAllGoalsComplete()) {
+        levelEnded = true;
+        await finishLevelVictory();
+        return;
+      }
+      if (findValidMoves(grid).length === 0) {
+        await triggerAnimatedShuffle(true);
+        return;
+      }
+      busy = false;
+      scheduleHint();
     }
 
     function bindBoardPointerEvents(boardEl) {
@@ -666,12 +1173,16 @@
       }
 
       boardEl.addEventListener("pointerdown", (ev) => {
-        if (busy || levelEnded) return;
+        if (busy || levelEnded || rulesOpen) return;
         const pos = getCellFromEl(ev.target);
         if (!pos) return;
         ev.preventDefault();
         clearHintTimer();
         clearHintDOM();
+        if (malletMode) {
+          useMalletOnCell(pos.r, pos.c);
+          return;
+        }
         pointerState = {
           r: pos.r,
           c: pos.c,
@@ -686,11 +1197,11 @@
       });
 
       boardEl.addEventListener("pointermove", (ev) => {
-        if (!pointerState || pointerState.swiped || busy || levelEnded) return;
+        if (!pointerState || pointerState.swiped || busy || levelEnded || malletMode) return;
         const dx = ev.clientX - pointerState.x;
         const dy = ev.clientY - pointerState.y;
         const dist = Math.hypot(dx, dy);
-        if (dist < 18) return;
+        if (dist < 16) return;
         pointerState.swiped = true;
         let dr = 0;
         let dc = 0;
@@ -702,6 +1213,7 @@
         const sc = pointerState.c;
         pointerState = null;
         selected = null;
+        syncSelectionDOM();
         if (isPlayable(nr, nc)) {
           attemptSwap(sr, sc, nr, nc);
         } else {
@@ -713,7 +1225,7 @@
         if (!pointerState) return;
         const { r, c, swiped } = pointerState;
         pointerState = null;
-        if (swiped || busy || levelEnded) return;
+        if (swiped || busy || levelEnded || malletMode) return;
         handleCellTap(r, c);
       }
 
@@ -728,13 +1240,13 @@
       if (!selected) {
         selected = { r, c };
         haptic("select");
-        refreshBoardDOM();
+        syncSelectionDOM();
         scheduleHint();
         return;
       }
       if (selected.r === r && selected.c === c) {
         selected = null;
-        refreshBoardDOM();
+        syncSelectionDOM();
         scheduleHint();
         return;
       }
@@ -743,39 +1255,43 @@
         const sr = selected.r;
         const sc = selected.c;
         selected = null;
+        syncSelectionDOM();
         attemptSwap(sr, sc, r, c);
       } else {
         selected = { r, c };
         haptic("select");
-        refreshBoardDOM();
+        syncSelectionDOM();
         scheduleHint();
       }
     }
 
-    function expandSpecialClear(r, c, toClearSet, detonatedSet) {
+    function expandSpecialClear(r, c, toClearSet, detonatedSet, boosterFxList) {
       const key = `${r},${c}`;
       if (detonatedSet.has(key)) return;
       const tile = isPlayable(r, c) ? grid[r][c] : null;
       if (!tile || !tile.special) return;
       detonatedSet.add(key);
 
+      const col = tile.special === "color" ? "#A77ED9" : (treats[tile.type] && treats[tile.type].color) || "#d78ba8";
       const added = [];
       if (tile.special === "striped_h") {
+        boosterFxList.push({ r, c, kind: "striped_h", color: col });
         for (let cc = 0; cc < size; cc++) {
           if (isPlayable(r, cc)) added.push([r, cc]);
         }
       } else if (tile.special === "striped_v") {
+        boosterFxList.push({ r, c, kind: "striped_v", color: col });
         for (let rr = 0; rr < size; rr++) {
           if (isPlayable(rr, c)) added.push([rr, c]);
         }
       } else if (tile.special === "bomb") {
+        boosterFxList.push({ r, c, kind: "bomb", color: col });
         for (let rr = r - 1; rr <= r + 1; rr++) {
           for (let cc = c - 1; cc <= c + 1; cc++) {
             if (isPlayable(rr, cc)) added.push([rr, cc]);
           }
         }
       } else if (tile.special === "color") {
-        // Pick most frequent treat color currently on board
         const counts = new Array(6).fill(0);
         for (let rr = 0; rr < size; rr++) {
           for (let cc = 0; cc < size; cc++) {
@@ -799,7 +1315,7 @@
         const nk = `${nr},${nc}`;
         toClearSet.add(nk);
         if (grid[nr][nc] && grid[nr][nc].special && !detonatedSet.has(nk)) {
-          expandSpecialClear(nr, nc, toClearSet, detonatedSet);
+          expandSpecialClear(nr, nc, toClearSet, detonatedSet, boosterFxList);
         }
       }
     }
@@ -810,13 +1326,13 @@
         const cell = overlayEl.querySelector(`.m3-cell[data-r="${r}"][data-c="${c}"]`);
         if (cell) cell.classList.add("clearing");
       });
-      await sleep(175);
+      await sleep(215);
     }
 
     function applyGravityAndRefill() {
       const treatCount = cfg.treat_count || 5;
+      let maxDrop = 0;
       for (let c = 0; c < size; c++) {
-        // Collect playable rows from bottom to top
         const playableRows = [];
         for (let r = size - 1; r >= 0; r--) {
           if (isPlayable(r, c)) playableRows.push(r);
@@ -832,27 +1348,34 @@
           if (i < surviving.length) {
             const { tile, fromRow } = surviving[i];
             tile.dropRows = Math.max(0, targetRow - fromRow);
+            if (tile.dropRows > maxDrop) maxDrop = tile.dropRows;
             grid[targetRow][c] = tile;
           } else {
             const spawnIndex = i - surviving.length + 1;
-            const newTile = makeTile(randomTreatType(treatCount), null, spawnIndex + 1);
+            const dRows = spawnIndex + 1;
+            if (dRows > maxDrop) maxDrop = dRows;
+            const newTile = makeTile(randomTreatType(treatCount), null, dRows);
             grid[targetRow][c] = newTile;
           }
         }
       }
+      return maxDrop;
     }
 
-    async function executeClearSet(clearKeys, spawns, comboStep, preDetonated = null) {
+    async function executeClearSet(clearKeys, spawns, comboStep, preDetonated = null, skipOwnBurstFx = false, extraBoosterFx = null) {
       const detonated = new Set(preDetonated || []);
-      // Chain-trigger any specials caught inside clearKeys (excluding already-handled swap sources)
+      const boosterFxList = extraBoosterFx ? extraBoosterFx.slice() : [];
       Array.from(clearKeys).forEach((k) => {
         if (detonated.has(k)) return;
         const [r, c] = k.split(",").map(Number);
         if (grid[r][c] && grid[r][c].special) {
-          expandSpecialClear(r, c, clearKeys, detonated);
+          expandSpecialClear(r, c, clearKeys, detonated, boosterFxList);
         }
       });
 
+      if (!skipOwnBurstFx || boosterFxList.length > 0) {
+        spawnClearBurstFX(clearKeys, boosterFxList);
+      }
       await animateClearingCells(clearKeys);
       if (closed) return;
 
@@ -898,9 +1421,9 @@
         haptic("impact", "light");
       }
 
-      applyGravityAndRefill();
+      const maxDrop = applyGravityAndRefill();
       refreshBoardDOM();
-      await sleep(210);
+      await sleep(Math.min(340, 210 + maxDrop * 22));
     }
 
     async function resolveAllCascades(pivotA, pivotB) {
@@ -915,7 +1438,6 @@
         for (const grp of groups) {
           grp.cells.forEach((cell) => clearKeys.add(`${cell.r},${cell.c}`));
 
-          // Decide whether this group creates a special booster
           let newSpecial = null;
           if (grp.maxRunLen >= 5) {
             newSpecial = "color";
@@ -926,7 +1448,6 @@
           }
 
           if (newSpecial) {
-            // Prefer the cell the user actually swapped into
             let pivot = grp.cells[Math.floor(grp.cells.length / 2)];
             if (pivotA && grp.cells.some((x) => x.r === pivotA.r && x.c === pivotA.c)) {
               pivot = pivotA;
@@ -948,20 +1469,20 @@
       const a = grid[r1][c1];
       const b = grid[r2][c2];
       const clearKeys = new Set();
+      const extraFx = [];
 
-      // Color bomb + Color bomb -> clear entire board!
       if (a.special === "color" && b.special === "color") {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             if (isPlayable(r, c) && grid[r][c]) clearKeys.add(`${r},${c}`);
           }
         }
+        extraFx.push({ r: r2, c: c2, kind: "bomb", color: "#A77ED9" });
         spawnBoardFeedback("Радужный взрыв!", true);
-        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]));
+        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]), false, extraFx);
         return true;
       }
 
-      // Color bomb + any tile (normal or special)
       if (a.special === "color" || b.special === "color") {
         const bombPos = a.special === "color" ? { r: r1, c: c1 } : { r: r2, c: c2 };
         const other = a.special === "color" ? b : a;
@@ -984,13 +1505,12 @@
             }
           }
         }
+        extraFx.push({ r: bombPos.r, c: bombPos.c, kind: "bomb", color: "#A77ED9" });
         spawnBoardFeedback("Звёздный сбор!", true);
-        // Mark bombPos as already detonated so executeClearSet does NOT wipe a second unrelated color
-        await executeClearSet(clearKeys, [], 2, new Set([`${bombPos.r},${bombPos.c}`]));
+        await executeClearSet(clearKeys, [], 2, new Set([`${bombPos.r},${bombPos.c}`]), false, extraFx);
         return true;
       }
 
-      // Two boosters swapped (striped/bomb combos)
       if (a.special && b.special) {
         const isAStriped = a.special === "striped_h" || a.special === "striped_v";
         const isBStriped = b.special === "striped_h" || b.special === "striped_v";
@@ -999,6 +1519,8 @@
             if (isPlayable(r2, k)) clearKeys.add(`${r2},${k}`);
             if (isPlayable(k, c2)) clearKeys.add(`${k},${c2}`);
           }
+          extraFx.push({ r: r2, c: c2, kind: "striped_h", color: "#E26674" });
+          extraFx.push({ r: r2, c: c2, kind: "striped_v", color: "#E26674" });
           spawnBoardFeedback("Крестовой луч!", true);
         } else if (a.special === "bomb" && b.special === "bomb") {
           for (let rr = r2 - 2; rr <= r2 + 2; rr++) {
@@ -1006,10 +1528,12 @@
               if (isPlayable(rr, cc)) clearKeys.add(`${rr},${cc}`);
             }
           }
+          extraFx.push({ r: r2, c: c2, kind: "bomb", color: "#E5A53D" });
           spawnBoardFeedback("Мега-бомба!", true);
         } else {
-          // Striped + Bomb -> 3 rows & 3 columns!
           for (let d = -1; d <= 1; d++) {
+            if (r2 + d >= 0 && r2 + d < size) extraFx.push({ r: r2 + d, c: c2, kind: "striped_h", color: "#E5A53D" });
+            if (c2 + d >= 0 && c2 + d < size) extraFx.push({ r: r2, c: c2 + d, kind: "striped_v", color: "#E5A53D" });
             for (let k = 0; k < size; k++) {
               if (isPlayable(r2 + d, k)) clearKeys.add(`${r2 + d},${k}`);
               if (isPlayable(k, c2 + d)) clearKeys.add(`${k},${c2 + d}`);
@@ -1019,7 +1543,7 @@
         }
         clearKeys.add(`${r1},${c1}`);
         clearKeys.add(`${r2},${c2}`);
-        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]));
+        await executeClearSet(clearKeys, [], 2, new Set([`${r1},${c1}`, `${r2},${c2}`]), false, extraFx);
         return true;
       }
 
@@ -1035,37 +1559,35 @@
       clearHintTimer();
       clearHintDOM();
 
-      // Swap tiles in model
       const t1 = grid[r1][c1];
       const t2 = grid[r2][c2];
-      grid[r1][c1] = t2;
-      grid[r2][c2] = t1;
-      refreshBoardDOM();
-      await sleep(110);
-      if (closed) return;
-
       const isSpecialCombo =
         t1.special === "color" || t2.special === "color" || (t1.special && t2.special);
-      const runs = isSpecialCombo ? [] : findMatchRuns(grid);
 
-      if (!isSpecialCombo && runs.length === 0) {
-        // Invalid swap — bounce back cleanly without spending a move
-        haptic("impact", "soft");
-        const cA = overlayEl.querySelector(`.m3-cell[data-r="${r1}"][data-c="${c1}"]`);
-        const cB = overlayEl.querySelector(`.m3-cell[data-r="${r2}"][data-c="${c2}"]`);
-        if (cA) cA.classList.add("shake");
-        if (cB) cB.classList.add("shake");
-        await sleep(160);
+      // Test validity BEFORE mutating visible DOM so we play the exact right GPU glide animation!
+      grid[r1][c1] = t2;
+      grid[r2][c2] = t1;
+      const runs = isSpecialCombo ? [] : findMatchRuns(grid);
+      const isValid = isSpecialCombo || runs.length > 0;
+
+      if (!isValid) {
+        // Restore model immediately, play silky elastic slide-and-bounce-back animation
         grid[r1][c1] = t1;
         grid[r2][c2] = t2;
-        refreshBoardDOM();
+        await animateTileSwap(r1, c1, r2, c2, false);
+        if (closed) return;
         busy = false;
         scheduleHint();
         return;
       }
 
+      // Valid move: play smooth 200ms glide of both tiles past each other, THEN swap DOM seamlessly
+      haptic("impact", "light");
+      await animateTileSwap(r1, c1, r2, c2, true);
+      if (closed) return;
+
       movesLeft = Math.max(0, movesLeft - 1);
-      updateHudDOM();
+      refreshBoardDOM();
 
       if (isSpecialCombo) {
         await handleSpecialPairSwap(r1, c1, r2, c2);
@@ -1076,7 +1598,6 @@
 
       if (closed) return;
 
-      // Check victory / defeat / dead-end shuffle
       if (areAllGoalsComplete()) {
         levelEnded = true;
         await finishLevelVictory();
@@ -1091,10 +1612,9 @@
       }
 
       if (findValidMoves(grid).length === 0) {
-        spawnBoardFeedback("Перемешиваем...", false);
-        await sleep(320);
-        shuffleBoardInPlace();
-        refreshBoardDOM();
+        busy = false;
+        await triggerAnimatedShuffle(true);
+        return;
       }
 
       busy = false;
@@ -1104,6 +1624,8 @@
     async function finishLevelVictory() {
       savingVictory = true;
       busy = true;
+      malletMode = false;
+      updateToolsDockDOM();
       haptic("notify", "success");
       const bonusScore = movesLeft * 60;
       score += bonusScore;
@@ -1219,7 +1741,6 @@
           renderVictoryModalSuccess(res.reward || {}, res.pet || (getPet ? getPet() : null));
         } catch (err) {
           if (closed) return;
-          // Check whether the request actually committed on server before response dropped
           try {
             const [freshGame, freshPet] = await Promise.all([api.getMatch3(), api.getPet()]);
             if (closed) return;
@@ -1237,7 +1758,7 @@
               return;
             }
           } catch (_) {
-            // Still offline / transient error — keep the win and let user retry saving
+            // Still offline / transient error
           }
 
           savingVictory = false;
@@ -1273,6 +1794,8 @@
 
     function showDefeatModal() {
       haptic("notify", "warning");
+      malletMode = false;
+      updateToolsDockDOM();
       const modal = overlayEl.querySelector("#m3-result-modal");
       if (!modal) return;
       modal.classList.remove("hidden");
@@ -1295,14 +1818,13 @@
       });
     }
 
-    // Load initial server state
     api
       .getMatch3()
       .then((res) => {
         if (closed) return;
         gameData = res.game;
         treats = Array.isArray(gameData.treats) && gameData.treats.length >= 6 ? gameData.treats : DEFAULT_TREATS;
-        preloadTreatSprites(treats);
+        preloadSprites(treats);
         initLevelFromConfig(gameData.level_config);
       })
       .catch((err) => {
@@ -1316,4 +1838,3 @@
     open: openMatch3Overlay,
   };
 })();
-
