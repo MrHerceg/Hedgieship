@@ -6986,6 +6986,20 @@ body.game-open {
   opacity: 0.42;
 }
 
+.m3-tool-btn.is-depleted .m3-tool-orb {
+  opacity: 0.5;
+  filter: saturate(0.32);
+}
+
+.m3-tool-btn.is-depleted .m3-tool-count {
+  background: linear-gradient(180deg, #b9aeb5 0%, #968a92 100%);
+  box-shadow: none;
+}
+
+.m3-tool-btn.is-depleted .m3-tool-label {
+  opacity: 0.58;
+}
+
 .m3-tool-orb {
   position: relative;
   width: 50px;

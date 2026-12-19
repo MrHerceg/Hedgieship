@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -12,7 +12,12 @@ from app.api.common import require_couple
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
-from app.services.match3_logic import MATCH3_TOTAL_LEVELS, complete_match3_level, get_match3_state
+from app.services.match3_logic import (
+    MATCH3_TOTAL_LEVELS,
+    complete_match3_level,
+    get_match3_state,
+    use_match3_tool,
+)
 from app.services.notifier import format_space_notification, send_telegram_message
 
 router = APIRouter(prefix="/game", tags=["game"])
@@ -26,6 +31,10 @@ class CompleteMatch3Request(BaseModel):
     stars: int = Field(default=1, ge=1, le=3)
 
 
+class UseMatch3ToolRequest(BaseModel):
+    tool: Literal["mallet", "shuffle", "hint"]
+
+
 @router.get("/match3")
 async def get_match3(
     current_user: User = Depends(get_current_user),
@@ -34,6 +43,24 @@ async def get_match3(
     couple = await require_couple(db, current_user)
     game = await get_match3_state(db, couple, current_user)
     return {"game": game}
+
+
+@router.post("/match3/use-tool")
+async def post_use_match3_tool(
+    body: UseMatch3ToolRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    try:
+        return await use_match3_tool(
+            db=db,
+            couple=couple,
+            current_user=current_user,
+            tool=body.tool,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/match3/complete")

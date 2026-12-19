@@ -30,6 +30,37 @@ MATCH3_DAILY_REWARD_CAP = 3
 MATCH3_XP_PER_LEVEL = 10
 MATCH3_DUET_BONUS_XP = 15
 
+MATCH3_DAILY_TOOL_LIMITS: dict[str, int] = {
+    "mallet": 1,
+    "shuffle": 2,
+    "hint": 3,
+}
+
+_TOOL_FIELD_MAP: dict[str, str] = {
+    "mallet": "mallet_used",
+    "shuffle": "shuffle_used",
+    "hint": "hint_used",
+}
+
+_TOOL_DEPLETED_MSG: dict[str, str] = {
+    "mallet": "Молоточек на сегодня уже потрачен — новый появится завтра в 00:00.",
+    "shuffle": "Перемешивания на сегодня закончились — обновятся завтра в 00:00.",
+    "hint": "Подсказки на сегодня закончились — обновятся завтра в 00:00.",
+}
+
+
+def _serialize_daily_tools(daily_row: Match3DailyPlay | None) -> dict[str, dict[str, int]]:
+    out: dict[str, dict[str, int]] = {}
+    for key, limit in MATCH3_DAILY_TOOL_LIMITS.items():
+        field = _TOOL_FIELD_MAP[key]
+        used = int(getattr(daily_row, field, 0) or 0) if daily_row is not None else 0
+        out[key] = {
+            "remaining": max(0, limit - used),
+            "limit": limit,
+            "used": used,
+        }
+    return out
+
 TREAT_CATALOG: list[dict[str, str]] = [
     {"id": 0, "key": "berry", "label": "Клубничка", "image_url": "/static/assets/treats/berry.webp", "color": "#E26674"},
     {"id": 1, "key": "honey", "label": "Медовое печенье", "image_url": "/static/assets/treats/honey.webp", "color": "#E5A53D"},
@@ -565,6 +596,57 @@ async def build_match3_summary(
         "duet_done": duet_done,
         "has_partner": partner is not None,
         "partner_name": partner.display_name if partner else None,
+        "tools": _serialize_daily_tools(my_daily),
+    }
+
+
+async def use_match3_tool(
+    db: AsyncSession,
+    couple: Couple,
+    current_user: User,
+    tool: str,
+) -> dict[str, Any]:
+    """Atomically consume 1 daily Match-3 helper charge (mallet/shuffle/hint) for current_user."""
+    if tool not in MATCH3_DAILY_TOOL_LIMITS:
+        raise ValueError("Неизвестный помощник.")
+
+    today = settings.today_local()
+    await db.execute(
+        mysql_insert(Match3DailyPlay)
+        .values(
+            couple_id=couple.id,
+            user_id=current_user.id,
+            play_date=today,
+            levels_completed=0,
+            xp_awarded_levels=0,
+            mallet_used=0,
+            shuffle_used=0,
+            hint_used=0,
+        )
+        .prefix_with("IGNORE")
+    )
+    row_res = await db.execute(
+        select(Match3DailyPlay)
+        .where(
+            Match3DailyPlay.couple_id == couple.id,
+            Match3DailyPlay.user_id == current_user.id,
+            Match3DailyPlay.play_date == today,
+        )
+        .with_for_update()
+    )
+    daily_row = row_res.scalar_one()
+    field = _TOOL_FIELD_MAP[tool]
+    limit = MATCH3_DAILY_TOOL_LIMITS[tool]
+    used = int(getattr(daily_row, field) or 0)
+
+    if used >= limit:
+        raise ValueError(_TOOL_DEPLETED_MSG[tool])
+
+    setattr(daily_row, field, used + 1)
+    await db.commit()
+    return {
+        "tool": tool,
+        "tools": _serialize_daily_tools(daily_row),
     }
 
 

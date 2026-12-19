@@ -64,25 +64,45 @@
     let savingVictory = false;
     let selected = null;
     let hintPair = null;
-    let hintTimer = null;
     let pointerState = null;
 
-    // Cozy free per-level helper tools
-    let malletUses = 1;
-    let shuffleUses = 2;
+    // Server-persisted daily helper quotas (reset at 00:00 local time)
+    let toolsState = {
+      mallet: { remaining: 1, limit: 1, used: 0 },
+      shuffle: { remaining: 2, limit: 2, used: 0 },
+      hint: { remaining: 3, limit: 3, used: 0 },
+    };
     let malletMode = false;
     let rulesOpen = false;
 
-    function clearHintTimer() {
-      if (hintTimer) {
-        clearTimeout(hintTimer);
-        hintTimer = null;
+    const TOOL_EMPTY_TOAST = {
+      mallet: "Молоточек на сегодня потрачен — новый появится завтра в 00:00",
+      shuffle: "Перемешивания на сегодня закончились — обновятся завтра в 00:00",
+      hint: "Подсказки на сегодня закончились — обновятся завтра в 00:00",
+    };
+
+    function syncToolsState(toolsObj) {
+      if (!toolsObj || typeof toolsObj !== "object") return;
+      ["mallet", "shuffle", "hint"].forEach((k) => {
+        if (toolsObj[k] && typeof toolsObj[k] === "object") {
+          toolsState[k] = {
+            remaining: Math.max(0, Number(toolsObj[k].remaining || 0)),
+            limit: Math.max(1, Number(toolsObj[k].limit || toolsState[k].limit)),
+            used: Math.max(0, Number(toolsObj[k].used || 0)),
+          };
+        }
+      });
+      if (gameData) {
+        gameData.tools = {
+          mallet: { ...toolsState.mallet },
+          shuffle: { ...toolsState.shuffle },
+          hint: { ...toolsState.hint },
+        };
       }
     }
 
     function closeOverlay() {
       closed = true;
-      clearHintTimer();
       overlayEl.classList.add("hidden");
       overlayEl.innerHTML = "";
       document.body.classList.remove("game-open");
@@ -404,8 +424,6 @@
       savingVictory = false;
       selected = null;
       hintPair = null;
-      malletUses = 1;
-      shuffleUses = 2;
       malletMode = false;
       rulesOpen = false;
       goalsProgress = (cfg.goals || []).map((g) => ({
@@ -414,21 +432,6 @@
       }));
       grid = buildInitialBoard();
       renderFullShell();
-      scheduleHint();
-    }
-
-    function scheduleHint() {
-      clearHintTimer();
-      hintPair = null;
-      if (closed || levelEnded || busy || malletMode || rulesOpen) return;
-      hintTimer = setTimeout(() => {
-        if (closed || levelEnded || busy || malletMode || rulesOpen) return;
-        const valid = findValidMoves(grid);
-        if (valid.length > 0) {
-          hintPair = valid[0];
-          applyHintDOM();
-        }
-      }, 4800);
     }
 
     function clearHintDOM() {
@@ -580,16 +583,24 @@
       const mBadge = overlayEl.querySelector("#m3-mallet-count");
       const sBtn = overlayEl.querySelector("#m3-tool-shuffle");
       const sBadge = overlayEl.querySelector("#m3-shuffle-count");
+      const hBtn = overlayEl.querySelector("#m3-tool-hint");
+      const hBadge = overlayEl.querySelector("#m3-hint-count");
       const boardWrap = overlayEl.querySelector(".m3-board-wrap");
       const banner = overlayEl.querySelector("#m3-mallet-banner");
 
+      const mRem = toolsState.mallet.remaining;
+      const sRem = toolsState.shuffle.remaining;
+      const hRem = toolsState.hint.remaining;
+
       if (mBtn) {
         mBtn.classList.toggle("is-armed", malletMode);
-        mBtn.disabled = malletUses <= 0 && !malletMode;
+        mBtn.classList.toggle("is-depleted", mRem <= 0 && !malletMode);
       }
-      if (mBadge) mBadge.textContent = `×${malletUses}`;
-      if (sBtn) sBtn.disabled = shuffleUses <= 0;
-      if (sBadge) sBadge.textContent = `×${shuffleUses}`;
+      if (mBadge) mBadge.textContent = `×${mRem}`;
+      if (sBtn) sBtn.classList.toggle("is-depleted", sRem <= 0);
+      if (sBadge) sBadge.textContent = `×${sRem}`;
+      if (hBtn) hBtn.classList.toggle("is-depleted", hRem <= 0);
+      if (hBadge) hBadge.textContent = `×${hRem}`;
       if (boardWrap) boardWrap.classList.toggle("mallet-targeting", malletMode);
       if (banner) banner.classList.toggle("hidden", !malletMode);
     }
@@ -850,19 +861,19 @@
             </div>
 
             <div class="m3-rules-section">
-              <div class="m3-rules-sec-title">Бесплатные помощники (каждый уровень)</div>
+              <div class="m3-rules-sec-title">Помощники (обновляются раз в сутки в 00:00)</div>
               <div class="m3-rules-list">
                 <div class="m3-help-item">
                   <img src="${esc(TOOL_ASSETS.mallet)}" alt="" class="m3-help-mini-img" />
-                  <span><strong>Молоточек (×1)</strong> — разбивает любую фишку или слой льда без траты хода.</span>
+                  <span><strong>Молоточек (осталось ${toolsState.mallet.remaining}/${toolsState.mallet.limit} на сегодня)</strong> — разбивает любую фишку или слой льда без траты хода.</span>
                 </div>
                 <div class="m3-help-item">
                   <img src="${esc(TOOL_ASSETS.shuffle)}" alt="" class="m3-help-mini-img" />
-                  <span><strong>Перемешать (×2)</strong> — плавно перемешивает поле без траты хода.</span>
+                  <span><strong>Перемешать (осталось ${toolsState.shuffle.remaining}/${toolsState.shuffle.limit} на сегодня)</strong> — плавно перемешивает поле без траты хода.</span>
                 </div>
                 <div class="m3-help-item">
                   <img src="${esc(TOOL_ASSETS.hint)}" alt="" class="m3-help-mini-img" />
-                  <span><strong>Подсказка</strong> — бесплатно подсвечивает доступный ход.</span>
+                  <span><strong>Подсказка (осталось ${toolsState.hint.remaining}/${toolsState.hint.limit} на сегодня)</strong> — подсвечивает доступный ход (автоподсказки отключены).</span>
                 </div>
               </div>
             </div>
@@ -876,7 +887,6 @@
     function openRulesModal() {
       if (rulesOpen) return;
       rulesOpen = true;
-      clearHintTimer();
       const modal = overlayEl.querySelector("#m3-rules-modal");
       if (!modal) return;
       modal.innerHTML = renderRulesModalHtml();
@@ -887,7 +897,6 @@
         rulesOpen = false;
         modal.classList.add("hidden");
         modal.innerHTML = "";
-        scheduleHint();
       };
       modal.querySelector("#m3-close-rules").addEventListener("click", closeFn);
       modal.querySelector("#m3-rules-ok-btn").addEventListener("click", closeFn);
@@ -1002,7 +1011,7 @@
               <button type="button" class="m3-tool-btn is-warm" id="m3-tool-mallet">
                 <span class="m3-tool-orb">
                   <img src="${esc(TOOL_ASSETS.mallet)}" alt="Молоточек" />
-                  <span class="m3-tool-count" id="m3-mallet-count">×${malletUses}</span>
+                  <span class="m3-tool-count" id="m3-mallet-count">×${toolsState.mallet.remaining}</span>
                 </span>
                 <span class="m3-tool-label">Молоточек</span>
               </button>
@@ -1010,7 +1019,7 @@
               <button type="button" class="m3-tool-btn is-sky" id="m3-tool-shuffle">
                 <span class="m3-tool-orb">
                   <img src="${esc(TOOL_ASSETS.shuffle)}" alt="Перемешать" />
-                  <span class="m3-tool-count" id="m3-shuffle-count">×${shuffleUses}</span>
+                  <span class="m3-tool-count" id="m3-shuffle-count">×${toolsState.shuffle.remaining}</span>
                 </span>
                 <span class="m3-tool-label">Мешать</span>
               </button>
@@ -1018,7 +1027,7 @@
               <button type="button" class="m3-tool-btn is-sun" id="m3-tool-hint">
                 <span class="m3-tool-orb">
                   <img src="${esc(TOOL_ASSETS.hint)}" alt="Подсказка" />
-                  <span class="m3-tool-free-pill">Беспл.</span>
+                  <span class="m3-tool-count" id="m3-hint-count">×${toolsState.hint.remaining}</span>
                 </span>
                 <span class="m3-tool-label">Подсказка</span>
               </button>
@@ -1062,32 +1071,90 @@
         initLevelFromConfig(cfg);
       });
 
-      overlayEl.querySelector("#m3-tool-hint").addEventListener("click", () => {
+      async function consumeServerTool(toolKey) {
+        try {
+          const res = await api.useMatch3Tool(toolKey);
+          if (closed) return false;
+          if (res && res.tools) {
+            syncToolsState(res.tools);
+            updateToolsDockDOM();
+          }
+          return true;
+        } catch (err) {
+          if (closed) return false;
+          haptic("notify", "warning");
+          showToast((err && err.message) || TOOL_EMPTY_TOAST[toolKey]);
+          // Re-sync authoritative daily tool counts in background
+          api.getMatch3().then((fresh) => {
+            if (!closed && fresh && fresh.game && fresh.game.tools) {
+              syncToolsState(fresh.game.tools);
+              updateToolsDockDOM();
+            }
+          }).catch(() => {});
+          return false;
+        }
+      }
+
+      overlayEl.querySelector("#m3-tool-hint").addEventListener("click", async () => {
         if (busy || levelEnded) return;
-        haptic("select");
+        if (hintPair) {
+          haptic("select");
+          showToast("Подсказка уже подсвечена на поле");
+          return;
+        }
+        if (toolsState.hint.remaining <= 0) {
+          haptic("notify", "warning");
+          showToast(TOOL_EMPTY_TOAST.hint);
+          return;
+        }
         malletMode = false;
         updateToolsDockDOM();
         const valid = findValidMoves(grid);
-        if (valid.length > 0) {
-          hintPair = valid[0];
-          applyHintDOM();
-        } else {
-          triggerAnimatedShuffle(false);
+        if (valid.length === 0) {
+          // Board has zero valid moves — free deadlock reshuffle without wasting a Hint charge
+          await triggerAnimatedShuffle(true);
+          return;
         }
+        busy = true;
+        const ok = await consumeServerTool("hint");
+        if (closed) return;
+        if (!ok) {
+          busy = false;
+          return;
+        }
+        haptic("select");
+        hintPair = valid[0];
+        applyHintDOM();
+        busy = false;
       });
 
-      overlayEl.querySelector("#m3-tool-shuffle").addEventListener("click", () => {
-        if (busy || levelEnded || shuffleUses <= 0) return;
-        haptic("impact", "light");
+      overlayEl.querySelector("#m3-tool-shuffle").addEventListener("click", async () => {
+        if (busy || levelEnded) return;
+        if (toolsState.shuffle.remaining <= 0) {
+          haptic("notify", "warning");
+          showToast(TOOL_EMPTY_TOAST.shuffle);
+          return;
+        }
         malletMode = false;
-        shuffleUses -= 1;
         updateToolsDockDOM();
-        triggerAnimatedShuffle(true);
+        busy = true;
+        const ok = await consumeServerTool("shuffle");
+        if (closed) return;
+        if (!ok) {
+          busy = false;
+          return;
+        }
+        haptic("impact", "light");
+        await runAnimatedShuffle(true);
       });
 
       overlayEl.querySelector("#m3-tool-mallet").addEventListener("click", () => {
         if (busy || levelEnded) return;
-        if (malletUses <= 0 && !malletMode) return;
+        if (toolsState.mallet.remaining <= 0 && !malletMode) {
+          haptic("notify", "warning");
+          showToast(TOOL_EMPTY_TOAST.mallet);
+          return;
+        }
         haptic("select");
         malletMode = !malletMode;
         selected = null;
@@ -1100,7 +1167,6 @@
         haptic("select");
         malletMode = false;
         updateToolsDockDOM();
-        scheduleHint();
       });
 
       const boardEl = overlayEl.querySelector("#m3-board");
@@ -1108,10 +1174,7 @@
       updateHudDOM();
     }
 
-    async function triggerAnimatedShuffle(showBanner) {
-      if (busy || levelEnded) return;
-      busy = true;
-      clearHintTimer();
+    async function runAnimatedShuffle(showBanner) {
       clearHintDOM();
       selected = null;
       const boardEl = overlayEl.querySelector("#m3-board");
@@ -1128,17 +1191,49 @@
         if (boardEl) boardEl.classList.remove("shuffle-pop");
       }
       busy = false;
-      scheduleHint();
+    }
+
+    async function triggerAnimatedShuffle(showBanner) {
+      if (busy || levelEnded) return;
+      busy = true;
+      await runAnimatedShuffle(showBanner);
     }
 
     async function useMalletOnCell(r, c) {
-      if (busy || levelEnded || !isPlayable(r, c) || !grid[r][c] || malletUses <= 0) return;
+      if (busy || levelEnded || !isPlayable(r, c) || !grid[r][c]) return;
+      if (toolsState.mallet.remaining <= 0) {
+        malletMode = false;
+        updateToolsDockDOM();
+        haptic("notify", "warning");
+        showToast(TOOL_EMPTY_TOAST.mallet);
+        return;
+      }
       busy = true;
       malletMode = false;
-      malletUses -= 1;
-      clearHintTimer();
       clearHintDOM();
       updateToolsDockDOM();
+
+      try {
+        const res = await api.useMatch3Tool("mallet");
+        if (closed) return;
+        if (res && res.tools) {
+          syncToolsState(res.tools);
+          updateToolsDockDOM();
+        }
+      } catch (err) {
+        if (closed) return;
+        haptic("notify", "warning");
+        showToast((err && err.message) || TOOL_EMPTY_TOAST.mallet);
+        busy = false;
+        api.getMatch3().then((fresh) => {
+          if (!closed && fresh && fresh.game && fresh.game.tools) {
+            syncToolsState(fresh.game.tools);
+            updateToolsDockDOM();
+          }
+        }).catch(() => {});
+        return;
+      }
+
       haptic("impact", "medium");
 
       const clearKeys = new Set([`${r},${c}`]);
@@ -1155,11 +1250,11 @@
         return;
       }
       if (findValidMoves(grid).length === 0) {
+        busy = false;
         await triggerAnimatedShuffle(true);
         return;
       }
       busy = false;
-      scheduleHint();
     }
 
     function bindBoardPointerEvents(boardEl) {
@@ -1177,7 +1272,6 @@
         const pos = getCellFromEl(ev.target);
         if (!pos) return;
         ev.preventDefault();
-        clearHintTimer();
         clearHintDOM();
         if (malletMode) {
           useMalletOnCell(pos.r, pos.c);
@@ -1216,8 +1310,6 @@
         syncSelectionDOM();
         if (isPlayable(nr, nc)) {
           attemptSwap(sr, sc, nr, nc);
-        } else {
-          scheduleHint();
         }
       });
 
@@ -1232,7 +1324,6 @@
       boardEl.addEventListener("pointerup", onPointerDone);
       boardEl.addEventListener("pointercancel", () => {
         pointerState = null;
-        scheduleHint();
       });
     }
 
@@ -1241,13 +1332,11 @@
         selected = { r, c };
         haptic("select");
         syncSelectionDOM();
-        scheduleHint();
         return;
       }
       if (selected.r === r && selected.c === c) {
         selected = null;
         syncSelectionDOM();
-        scheduleHint();
         return;
       }
       const manhattan = Math.abs(selected.r - r) + Math.abs(selected.c - c);
@@ -1261,7 +1350,6 @@
         selected = { r, c };
         haptic("select");
         syncSelectionDOM();
-        scheduleHint();
       }
     }
 
@@ -1556,7 +1644,6 @@
       if (!grid[r1][c1] || !grid[r2][c2]) return;
 
       busy = true;
-      clearHintTimer();
       clearHintDOM();
 
       const t1 = grid[r1][c1];
@@ -1577,7 +1664,6 @@
         await animateTileSwap(r1, c1, r2, c2, false);
         if (closed) return;
         busy = false;
-        scheduleHint();
         return;
       }
 
@@ -1618,7 +1704,6 @@
       }
 
       busy = false;
-      scheduleHint();
     }
 
     async function finishLevelVictory() {
@@ -1735,6 +1820,7 @@
           });
           if (closed) return;
           gameData = res.game;
+          syncToolsState(gameData && gameData.tools);
           if (onStateUpdated) onStateUpdated(res);
           savingVictory = false;
           busy = false;
@@ -1823,6 +1909,7 @@
       .then((res) => {
         if (closed) return;
         gameData = res.game;
+        syncToolsState(gameData && gameData.tools);
         treats = Array.isArray(gameData.treats) && gameData.treats.length >= 6 ? gameData.treats : DEFAULT_TREATS;
         preloadSprites(treats);
         initLevelFromConfig(gameData.level_config);

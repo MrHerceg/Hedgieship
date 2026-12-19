@@ -485,6 +485,9 @@ class Match3DailyPlay(Base):
     play_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     levels_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     xp_awarded_levels: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mallet_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shuffle_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    hint_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
     )

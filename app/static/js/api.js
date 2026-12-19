@@ -177,6 +177,7 @@
     claimAllQuests: () => request("POST", "/quests/claim-all"),
 
     getMatch3: () => request("GET", "/game/match3"),
+    useMatch3Tool: (tool) => request("POST", "/game/match3/use-tool", { tool }),
     completeMatch3Level: (payload) => request("POST", "/game/match3/complete", payload),
   };
 })();

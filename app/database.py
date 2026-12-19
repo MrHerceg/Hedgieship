@@ -240,6 +240,23 @@ async def _run_safe_migrations(conn) -> None:
         )
     )
 
+    # 12. Track daily Match-3 helper tool usage per user per day (resets at 00:00 local time)
+    await _ensure_col(
+        "match3_daily_plays",
+        "mallet_used",
+        "ALTER TABLE match3_daily_plays ADD COLUMN mallet_used INT NOT NULL DEFAULT 0 AFTER xp_awarded_levels",
+    )
+    await _ensure_col(
+        "match3_daily_plays",
+        "shuffle_used",
+        "ALTER TABLE match3_daily_plays ADD COLUMN shuffle_used INT NOT NULL DEFAULT 0 AFTER mallet_used",
+    )
+    await _ensure_col(
+        "match3_daily_plays",
+        "hint_used",
+        "ALTER TABLE match3_daily_plays ADD COLUMN hint_used INT NOT NULL DEFAULT 0 AFTER shuffle_used",
+    )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""
