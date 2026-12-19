@@ -262,5 +262,16 @@ window.HedgeIcons = {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/>
     </svg>`,
+  info: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 11v5"/>
+      <circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none"/>
+    </svg>`,
+  medal: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="9.5" r="5.5"/>
+      <path d="M9 14.2 7.5 21l4.5-2.2L16.5 21 15 14.2"/>
+    </svg>`,
 };
 
