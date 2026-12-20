@@ -483,7 +483,6 @@
               <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
                 <span class="m3-goal-icon is-ice">${icons.snowflake}</span>
                 <span class="m3-goal-num">${done ? icons.check : rem}</span>
-                ${done ? `<span class="m3-goal-done-dot">${icons.check}</span>` : ""}
               </div>`;
           }
           const tr = treats[g.treat_id] || DEFAULT_TREATS[0];
@@ -491,7 +490,6 @@
             <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
               <img class="m3-goal-img" src="${esc(tr.image_url)}" alt="${esc(tr.label)}" />
               <span class="m3-goal-num">${done ? icons.check : rem}</span>
-              ${done ? `<span class="m3-goal-done-dot">${icons.check}</span>` : ""}
             </div>`;
         })
         .join("");
@@ -565,7 +563,10 @@
       if (movesEl) movesEl.textContent = String(movesLeft);
       if (movesPill) movesPill.classList.toggle("low", movesLeft <= 4 && !levelEnded);
       if (scoreEl) scoreEl.textContent = String(score);
-      if (goalsEl) goalsEl.innerHTML = renderGoalsHtml();
+      if (goalsEl) {
+        goalsEl.classList.toggle("is-triple", goalsProgress.length >= 3);
+        goalsEl.innerHTML = renderGoalsHtml();
+      }
 
       const pct = getStarMeterPercent();
       const fill = overlayEl.querySelector("#m3-star-meter-fill");
@@ -819,14 +820,13 @@
                     ${g.my_played_today ? icons.check : icons.clock}
                     <span>Ты: ${g.my_played_today ? "сыграно" : "ждём 1 ур."}</span>
                   </span>
-                  ${
-                    g.has_partner
-                      ? `<span class="m3-duet-chip ${g.partner_played_today ? "ok" : ""}">
+                  ${g.has_partner
+          ? `<span class="m3-duet-chip ${g.partner_played_today ? "ok" : ""}">
                           ${g.partner_played_today ? icons.check : icons.clock}
                           <span>${esc(partnerName)}: ${g.partner_played_today ? "сыграно" : "ждём 1 ур."}</span>
                         </span>`
-                      : `<span class="m3-duet-chip"><span>Пригласите партнёра</span></span>`
-                  }
+          : `<span class="m3-duet-chip"><span>Пригласите партнёра</span></span>`
+        }
                 </div>
                 <p class="m3-rules-note">
                   Опыт начисляется активному питомцу${pet ? ` (<strong>${esc(pet.name)}</strong>, ур. ${pet.level})` : ""}. После лимита 3/3 можно играть дальше без ограничений ради рекорда и нового круга.
@@ -970,7 +970,7 @@
               </div>
               <div class="m3-goals-box">
                 <span class="m3-hud-label">Цели</span>
-                <div class="m3-goals-row" id="m3-goals-row">${renderGoalsHtml()}</div>
+                <div class="m3-goals-row ${goalsProgress.length >= 3 ? "is-triple" : ""}" id="m3-goals-row">${renderGoalsHtml()}</div>
               </div>
               <div class="m3-score-box">
                 <span class="m3-hud-corner-badge is-score" aria-hidden="true">${icons.starFilled}</span>
@@ -1090,7 +1090,7 @@
               syncToolsState(fresh.game.tools);
               updateToolsDockDOM();
             }
-          }).catch(() => {});
+          }).catch(() => { });
           return false;
         }
       }
@@ -1230,7 +1230,7 @@
             syncToolsState(fresh.game.tools);
             updateToolsDockDOM();
           }
-        }).catch(() => {});
+        }).catch(() => { });
         return;
       }
 
@@ -1287,7 +1287,7 @@
         };
         try {
           boardEl.setPointerCapture(ev.pointerId);
-        } catch (_) {}
+        } catch (_) { }
       });
 
       boardEl.addEventListener("pointermove", (ev) => {
@@ -1750,13 +1750,12 @@
                 <span>${pet.xp} / ${pet.xp_needed} XP</span>
               </div>
               <div class="xp-track"><div class="xp-fill" style="width: ${petPct}%;"></div></div>
-              ${
-                rw && rw.evolved
-                  ? `<div class="m3-evolved-note">Питомец повзрослел: ${esc(rw.new_stage_label)}!</div>`
-                  : rw && rw.leveled_up
-                    ? `<div class="m3-evolved-note">Новый уровень: ${rw.new_level}!</div>`
-                    : ""
-              }
+              ${rw && rw.evolved
+            ? `<div class="m3-evolved-note">Питомец повзрослел: ${esc(rw.new_stage_label)}!</div>`
+            : rw && rw.leveled_up
+              ? `<div class="m3-evolved-note">Новый уровень: ${rw.new_level}!</div>`
+              : ""
+          }
             </div>`
           : "";
 
@@ -1769,8 +1768,8 @@
           <div class="m3-result-card">
             <div class="m3-stars-row">
               ${[1, 2, 3]
-                .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
-                .join("")}
+            .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
+            .join("")}
             </div>
             <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
             <p class="m3-result-sub">Очки: <strong>${score}</strong></p>
@@ -1802,8 +1801,8 @@
           <div class="m3-result-card">
             <div class="m3-stars-row">
               ${[1, 2, 3]
-                .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
-                .join("")}
+            .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
+            .join("")}
             </div>
             <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
             <p class="m3-result-sub">Очки: <strong>${score}</strong>${bonusScore > 0 ? ` (+${bonusScore} за ходы)` : ""}</p>
@@ -1854,8 +1853,8 @@
             <div class="m3-result-card">
               <div class="m3-stars-row">
                 ${[1, 2, 3]
-                  .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
-                  .join("")}
+              .map((s) => `<span class="m3-star ${s <= stars ? "lit" : ""}">${icons.starFilled}</span>`)
+              .join("")}
               </div>
               <h3 class="m3-result-title">Уровень ${wonLevel} пройден!</h3>
               <p class="m3-result-sub">Связь прервалась при сохранении. Победа не пропала — нажмите «Повторить».</p>

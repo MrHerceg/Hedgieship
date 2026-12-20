@@ -6260,8 +6260,8 @@ body.game-open {
 
 .m3-hud {
   display: grid;
-  grid-template-columns: 74px 1fr 78px;
-  gap: 8px;
+  grid-template-columns: 60px minmax(0, 1fr) 72px;
+  gap: 6px;
   align-items: stretch;
 }
 
@@ -6269,15 +6269,24 @@ body.game-open {
 .m3-goals-box,
 .m3-score-box {
   position: relative;
+  min-width: 0;
   background: rgba(255, 255, 255, 0.94);
   border: 1.8px solid rgba(188, 150, 124, 0.28);
   border-radius: 18px;
-  padding: 7px 9px;
+  padding: 7px 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   box-shadow: 0 5px 14px rgba(108, 76, 62, 0.08), inset 0 1px 0 #ffffff;
+}
+
+.m3-goals-box {
+  padding: 7px 6px;
+}
+
+.m3-score-box {
+  padding: 7px 4px;
 }
 
 .m3-hud-corner-badge {
@@ -6333,31 +6342,45 @@ body.game-open {
   font-size: 21px;
   font-weight: 900;
   line-height: 1.05;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 
 .m3-goals-row {
-  margin-top: 3px;
+  margin-top: 4px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.m3-goals-row.is-triple {
+  gap: 4px;
 }
 
 .m3-goal-pill {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px 3px 5px;
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 7px 3px 4px;
   border-radius: 999px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
   font-family: "Nunito", sans-serif;
   font-size: 13.5px;
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--text-primary);
+}
+
+.m3-goals-row.is-triple .m3-goal-pill {
+  padding: 3px 6px 3px 4px;
 }
 
 .m3-goal-pill.done {
@@ -6366,30 +6389,11 @@ body.game-open {
   color: var(--sage);
 }
 
-.m3-goal-done-dot {
-  position: absolute;
-  bottom: -4px;
-  right: -3px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--sage);
-  color: #ffffff;
-  border: 1.5px solid #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.m3-goal-done-dot svg {
-  width: 9px;
-  height: 9px;
-}
-
 .m3-goal-img {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 .m3-goal-icon.is-ice {
@@ -6401,6 +6405,7 @@ body.game-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .m3-goal-icon.is-ice svg {
@@ -6411,11 +6416,38 @@ body.game-open {
 .m3-goal-num {
   display: inline-flex;
   align-items: center;
+  line-height: 1;
 }
 
 .m3-goal-num svg {
   width: 14px;
   height: 14px;
+}
+
+@media (max-width: 360px) {
+  .m3-hud {
+    grid-template-columns: 54px minmax(0, 1fr) 64px;
+    gap: 5px;
+  }
+
+  .m3-goals-box {
+    padding: 7px 4px;
+  }
+
+  .m3-goals-row.is-triple {
+    gap: 3px;
+  }
+
+  .m3-goals-row.is-triple .m3-goal-pill {
+    padding: 3px 5px 3px 3px;
+    gap: 2px;
+  }
+
+  .m3-goals-row.is-triple .m3-goal-img,
+  .m3-goals-row.is-triple .m3-goal-icon.is-ice {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 /* --- Warm Storybook Board Frame & 3-Star Meter --- */
