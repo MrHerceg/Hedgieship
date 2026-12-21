@@ -94,7 +94,7 @@ QUEST_DEFS: list[dict[str, Any]] = [
         "key": "weekly_checkin_both",
         "group": "weekly",
         "title": "Чек-ин недели вдвоём",
-        "description": "Оба партнёра прошли еженедельный опрос на этой неделе",
+        "description": "Оба партнёра прошли еженедельный чек-ин на выходных (сб–вс)",
         "xp": 35,
         "freeze_bonus": False,
         "couples_only": True,

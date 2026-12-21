@@ -196,8 +196,11 @@ async def process_due_place_reminders(now_override: datetime | None = None) -> d
 
 
 async def run_place_reminders_loop(interval_seconds: int = 60) -> None:
-    """Periodic background loop delivering scheduled Telegram reminders for upcoming places."""
-    logger.info("Place reminders background loop started (every %ds)", interval_seconds)
+    """Periodic background loop delivering place reminders, silent auto-freezes, and Saturday 08:00 check-in alerts."""
+    from app.services.checkin_logic import process_saturday_checkin_notifications
+    from app.services.pet_logic import process_auto_streak_freezes
+
+    logger.info("Background scheduler loop started (places + auto-freezes + weekend check-in, every %ds)", interval_seconds)
     while True:
         try:
             stats = await process_due_place_reminders()
@@ -211,5 +214,24 @@ async def run_place_reminders_loop(interval_seconds: int = 60) -> None:
             raise
         except Exception as exc:
             logger.warning("Place reminder check error: %s", exc)
+
+        try:
+            frozen_count = await process_auto_streak_freezes()
+            if frozen_count:
+                logger.info("Silently applied automatic streak freeze for %d pet(s)", frozen_count)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Auto streak freeze check error: %s", exc)
+
+        try:
+            checkin_notified = await process_saturday_checkin_notifications()
+            if checkin_notified:
+                logger.info("Sent Saturday 08:00 check-in notifications to %d couple(s)", checkin_notified)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Saturday check-in notification error: %s", exc)
+
         await asyncio.sleep(interval_seconds)
 

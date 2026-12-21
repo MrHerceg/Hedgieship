@@ -20,6 +20,7 @@ from app.services.checkin_logic import (
     build_checkins_overview,
     format_week_range,
     get_week_start,
+    is_checkin_window_open,
     validate_answers,
 )
 from app.services.couple_service import get_space_members
@@ -51,12 +52,24 @@ async def submit_current_week_checkin(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    if couple.space_type == "friend":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Еженедельный чек-ин доступен только для пространств типа «Пара».",
+        )
+
+    today = settings.today_local()
+    if not is_checkin_window_open(today):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Еженедельный чек-ин открывается только в выходные — в субботу и воскресенье.",
+        )
+
     try:
         cleaned_answers, avg_score = validate_answers(body.answers)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    today = settings.today_local()
     ws = get_week_start(today)
     cleaned_note = body.note.strip()[:400] if body.note else None
     answers_payload = json.dumps(cleaned_answers, ensure_ascii=False)

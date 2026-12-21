@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import Couple, User, WeeklyCheckin
+from app.models import Couple, User, WeeklyCheckin, WeeklyCheckinNotification
 from app.services.couple_service import get_space_members
+from app.services.notifier import format_space_notification, send_telegram_message
 
 SCALE_MAX = 5
 
@@ -110,6 +112,32 @@ MONTHS_SHORT_GEN = {
 def get_week_start(d: date) -> date:
     """Return Monday of the ISO week containing `d`."""
     return d - timedelta(days=d.weekday())
+
+
+def is_checkin_window_open(d: date) -> bool:
+    """Weekly check-in is open strictly on weekends (Saturday = 5, Sunday = 6)."""
+    return d.weekday() in (5, 6)
+
+
+def get_checkin_window_meta(today: date) -> dict[str, Any]:
+    """Return open/closed status and Russian next-open label for the weekly check-in."""
+    ws = get_week_start(today)
+    is_open = is_checkin_window_open(today)
+    next_sat = ws + timedelta(days=5)
+    days_until = 0 if is_open else (5 - today.weekday())
+    sat_short = f"{next_sat.day} {MONTHS_SHORT_GEN[next_sat.month]}"
+    if is_open:
+        next_label = "открыт до конца воскресенья"
+    elif days_until == 1:
+        next_label = f"завтра, в субботу ({sat_short})"
+    else:
+        next_label = f"в субботу, {sat_short}"
+    return {
+        "is_open": is_open,
+        "days_until_open": days_until,
+        "next_open_date": next_sat.isoformat(),
+        "next_open_label": next_label,
+    }
 
 
 def format_week_range(week_start: date) -> str:
@@ -238,8 +266,10 @@ async def build_checkins_overview(
         if w["both_completed"]
     ]
 
+    win_meta = get_checkin_window_meta(today)
     return {
         "scale_max": SCALE_MAX,
+        **win_meta,
         "questions": CHECKIN_QUESTIONS,
         "me_name": current_user.display_name,
         "partner_name": partner.display_name if partner else None,
@@ -259,6 +289,7 @@ async def get_current_week_brief(
     """Lightweight status summary for the main 'Мы' screen."""
     today = settings.today_local()
     ws = get_week_start(today)
+    win_meta = get_checkin_window_meta(today)
     res = await db.execute(
         select(WeeklyCheckin.user_id).where(
             WeeklyCheckin.couple_id == couple.id,
@@ -273,8 +304,77 @@ async def get_current_week_brief(
     partner_done = partner is not None and partner.id in done_ids
     return {
         "week_label": format_week_range(ws),
+        **win_meta,
         "my_completed": my_done,
         "partner_completed": partner_done,
         "both_completed": my_done and partner_done,
     }
+
+
+async def process_saturday_checkin_notifications(now_override: datetime | None = None) -> int:
+    """Send a one-time Telegram notification to couples on Saturday at 08:00 AM local time."""
+    from app.database import async_session_factory
+
+    now_local = now_override or settings.now_local()
+    # Strictly Saturday (weekday == 5) from 08:00 local time onwards
+    if now_local.weekday() != 5 or now_local.hour < 8:
+        return 0
+
+    ws = get_week_start(now_local.date())
+    sent_couples = 0
+
+    async with async_session_factory() as db:
+        couples_res = await db.execute(select(Couple).where(Couple.space_type == "couple"))
+        couples = list(couples_res.scalars().all())
+        if not couples:
+            return 0
+
+        already_res = await db.execute(
+            select(WeeklyCheckinNotification.couple_id).where(
+                WeeklyCheckinNotification.week_start == ws
+            )
+        )
+        already_notified = set(already_res.scalars().all())
+
+        for couple in couples:
+            if couple.id in already_notified:
+                continue
+            members = await get_space_members(db, couple.id)
+            if len(members) < 2:
+                continue
+
+            # Claim atomically so concurrent workers or restarts never double-notify
+            ins_res = await db.execute(
+                mysql_insert(WeeklyCheckinNotification)
+                .values(couple_id=couple.id, week_start=ws)
+                .prefix_with("IGNORE")
+            )
+            if ins_res.rowcount != 1:
+                continue
+
+            # Check who hasn't completed this week's check-in yet
+            done_res = await db.execute(
+                select(WeeklyCheckin.user_id).where(
+                    WeeklyCheckin.couple_id == couple.id,
+                    WeeklyCheckin.week_start == ws,
+                )
+            )
+            done_ids = set(done_res.scalars().all())
+            pending_members = [m for m in members if m.id not in done_ids]
+            await db.commit()
+
+            if not pending_members:
+                continue
+
+            week_lbl = format_week_range(ws)
+            body_msg = (
+                f"📊 Открылся еженедельный чек-ин ({week_lbl})!\n"
+                "Ответьте на 10 вопросов в субботу или воскресенье, чтобы сравнить ответы и графики."
+            )
+            full_text = format_space_notification(couple.name, couple.space_type, body_msg)
+            for member in pending_members:
+                await send_telegram_message(member.telegram_id, full_text, couple_id=couple.id)
+            sent_couples += 1
+
+    return sent_couples
 
