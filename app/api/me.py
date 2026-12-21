@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import (
@@ -24,7 +24,16 @@ from app.api.places import serialize_place
 from app.auth import get_current_user
 from app.config import settings
 from app.database import async_session_factory, get_db
-from app.models import CoupleMember, DailyMood, ImportantDate, PlaceItem, User
+from app.models import (
+    CoupleMember,
+    DailyMood,
+    ImportantDate,
+    LoveCoupon,
+    PiggyBank,
+    PlaceItem,
+    TimeCapsuleLetter,
+    User,
+)
 from app.services.checkin_logic import get_current_week_brief
 from app.services.couple_service import ensure_active_couple, get_space_members
 from app.services.match3_logic import build_match3_summary
@@ -99,6 +108,7 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
             "checkin_brief": None,
             "quests_summary": None,
             "match3_summary": None,
+            "extras_summary": None,
             "tags_map": {},
             "bot_username": settings.bot_username,
         }
@@ -196,6 +206,51 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
 
     is_friend = getattr(couple, "space_type", "couple") == "friend"
     checkin_brief = None if is_friend else await get_current_week_brief(db, couple, current_user, members=members)
+    extras_summary: dict[str, int] | None = None
+    if not is_friend:
+        ex_row = (
+            await db.execute(
+                select(
+                    select(func.count(LoveCoupon.id))
+                    .where(
+                        LoveCoupon.couple_id == couple.id,
+                        LoveCoupon.created_by_user_id != current_user.id,
+                        LoveCoupon.is_used.is_(False),
+                        or_(LoveCoupon.expires_at.is_(None), LoveCoupon.expires_at >= today),
+                    )
+                    .scalar_subquery(),
+                    select(func.count(TimeCapsuleLetter.id))
+                    .where(
+                        TimeCapsuleLetter.couple_id == couple.id,
+                        TimeCapsuleLetter.sender_user_id != current_user.id,
+                        TimeCapsuleLetter.is_opened.is_(False),
+                        TimeCapsuleLetter.open_date <= today,
+                    )
+                    .scalar_subquery(),
+                    select(func.count(TimeCapsuleLetter.id))
+                    .where(
+                        TimeCapsuleLetter.couple_id == couple.id,
+                        TimeCapsuleLetter.sender_user_id != current_user.id,
+                        TimeCapsuleLetter.is_opened.is_(False),
+                        TimeCapsuleLetter.open_date > today,
+                    )
+                    .scalar_subquery(),
+                    select(func.count(PiggyBank.id))
+                    .where(
+                        PiggyBank.couple_id == couple.id,
+                        PiggyBank.is_broken.is_(False),
+                    )
+                    .scalar_subquery(),
+                )
+            )
+        ).one()
+        extras_summary = {
+            "coupons_active": int(ex_row[0] or 0),
+            "letters_ready": int(ex_row[1] or 0),
+            "letters_sealed": int(ex_row[2] or 0),
+            "piggy_count": int(ex_row[3] or 0),
+        }
+
     quests_full = await evaluate_quests_state(
         db,
         couple,
@@ -218,6 +273,7 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
         "checkin_brief": checkin_brief,
         "quests_summary": quests_full["summary"],
         "match3_summary": match3_summary,
+        "extras_summary": extras_summary,
         "tags_map": tags_map,
         "bot_username": settings.bot_username,
     }

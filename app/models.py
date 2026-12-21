@@ -94,8 +94,14 @@ class Pet(Base):
         Integer, ForeignKey("couples.id", ondelete="CASCADE"), unique=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(64), default="Пушистик", nullable=False)
-    species: Mapped[str] = mapped_column(String(16), default="hedgehog", nullable=False)  # hedgehog | bear | cat | dog
-    scene: Mapped[str] = mapped_column(String(32), default="none", nullable=False)  # none | cozy_room | meadow | evening_terrace | cafe_window
+    species: Mapped[str] = mapped_column(String(16), default="hedgehog", nullable=False)  # hedgehog | bear | cat | dog | reindeer
+    scene: Mapped[str] = mapped_column(String(32), default="none", nullable=False)  # none | cozy_room | meadow | evening_terrace | cafe_window | winter_village
+    acc_head: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    acc_eyes: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    acc_neck: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    decor_top: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    decor_left: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    decor_right: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
     level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -543,4 +549,120 @@ class Match3DailyDuet(Base):
     play_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
     bonus_awarded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     awarded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class LoveCoupon(Base):
+    """Giftable love/wish coupon cards between partners inside a couple space."""
+
+    __tablename__ = "love_coupons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_by_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    recipient_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(140), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    icon_key: Mapped[str] = mapped_column(String(32), default="heart", nullable=False)
+    color_theme: Mapped[str] = mapped_column(String(24), default="rose", nullable=False)
+    expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_used: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    used_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class TimeCapsuleLetter(Base):
+    """Sealed time-capsule letter to partner that unlocks only on open_date."""
+
+    __tablename__ = "time_capsule_letters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    sender_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    recipient_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    envelope_theme: Mapped[str] = mapped_column(String(24), default="cream", nullable=False)
+    open_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    is_opened: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    unlock_notified: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PiggyBank(Base):
+    """Dream savings piggy bank (shared or personal; partner sees progress, personal edits are owner-only)."""
+
+    __tablename__ = "piggy_banks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    owner_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    scope: Mapped[str] = mapped_column(String(16), default="shared", index=True, nullable=False)  # shared | personal
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    icon_key: Mapped[str] = mapped_column(String(32), default="piggy", nullable=False)
+    color_theme: Mapped[str] = mapped_column(String(24), default="rose", nullable=False)
+    target_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    current_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="BYN", nullable=False)
+    is_broken: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    broken_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PiggyBankEntry(Base):
+    """Transaction log (deposits and withdrawals) for a PiggyBank."""
+
+    __tablename__ = "piggy_bank_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    piggy_bank_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("piggy_banks.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PetInteractionLog(Base):
+    """Mini-actions and cute pet notes sent to partner (powers 10-min cooldown & stage speech bubble)."""
+
+    __tablename__ = "pet_interaction_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    pet_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pets.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    actor_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    action_type: Mapped[str] = mapped_column(String(24), nullable=False)  # pet | play | hug | kiss | wave | highfive
+    message_text: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    notified_partner: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True, nullable=False)
 

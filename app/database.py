@@ -257,6 +257,38 @@ async def _run_safe_migrations(conn) -> None:
         "ALTER TABLE match3_daily_plays ADD COLUMN hint_used INT NOT NULL DEFAULT 0 AFTER shuffle_used",
     )
 
+    # 13. Add pet wardrobe (3 accessory slots) and room decor (3 combinable scene zones) columns
+    await _ensure_col(
+        "pets",
+        "acc_head",
+        "ALTER TABLE pets ADD COLUMN acc_head VARCHAR(40) NOT NULL DEFAULT 'none' AFTER scene",
+    )
+    await _ensure_col(
+        "pets",
+        "acc_eyes",
+        "ALTER TABLE pets ADD COLUMN acc_eyes VARCHAR(40) NOT NULL DEFAULT 'none' AFTER acc_head",
+    )
+    await _ensure_col(
+        "pets",
+        "acc_neck",
+        "ALTER TABLE pets ADD COLUMN acc_neck VARCHAR(40) NOT NULL DEFAULT 'none' AFTER acc_eyes",
+    )
+    await _ensure_col(
+        "pets",
+        "decor_top",
+        "ALTER TABLE pets ADD COLUMN decor_top VARCHAR(40) NOT NULL DEFAULT 'none' AFTER acc_neck",
+    )
+    await _ensure_col(
+        "pets",
+        "decor_left",
+        "ALTER TABLE pets ADD COLUMN decor_left VARCHAR(40) NOT NULL DEFAULT 'none' AFTER decor_top",
+    )
+    await _ensure_col(
+        "pets",
+        "decor_right",
+        "ALTER TABLE pets ADD COLUMN decor_right VARCHAR(40) NOT NULL DEFAULT 'none' AFTER decor_left",
+    )
+
 
 async def init_db() -> None:
     """Ensure schema exists, create tables, and apply safe migrations."""

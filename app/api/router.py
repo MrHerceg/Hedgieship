@@ -2,7 +2,23 @@
 
 from fastapi import APIRouter
 
-from app.api import checkins, couple, dates, game, home, me, mood, pet, places, quests, tags, wishlist
+from app.api import (
+    checkins,
+    couple,
+    coupons,
+    dates,
+    game,
+    home,
+    letters,
+    me,
+    mood,
+    pet,
+    piggy,
+    places,
+    quests,
+    tags,
+    wishlist,
+)
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(me.router)
@@ -17,4 +33,7 @@ api_router.include_router(places.router)
 api_router.include_router(tags.router)
 api_router.include_router(quests.router)
 api_router.include_router(game.router)
+api_router.include_router(coupons.router)
+api_router.include_router(letters.router)
+api_router.include_router(piggy.router)
 

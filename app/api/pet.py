@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.common import require_couple
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import User
+from app.models import PetInteractionLog, User
 from app.services.couple_service import get_space_members
 from app.services.notifier import format_space_notification, send_telegram_message
 from app.services.pet_logic import (
+    PET_INTERACT_COOLDOWN_SECONDS,
     SCENE_META,
     SPECIES_META,
     STAGE_META,
@@ -31,6 +33,12 @@ from app.services.pet_logic import (
     serialize_pet_state,
 )
 from app.services.quests_logic import evaluate_quests_state
+from app.services.wardrobe_logic import (
+    ITEMS_BY_SLOT,
+    SLOT_TO_PET_COL,
+    evaluate_wardrobe_state,
+    get_equipped_dict,
+)
 
 router = APIRouter(prefix="/pet", tags=["pet"])
 
@@ -48,6 +56,60 @@ class UpdatePetRequest(BaseModel):
 
 class FreezeDayRequest(BaseModel):
     freeze_date: date
+
+
+class UpdateWardrobeRequest(BaseModel):
+    head: str | None = None
+    eyes: str | None = None
+    neck: str | None = None
+    top: str | None = None
+    left: str | None = None
+    right: str | None = None
+
+
+class PetInteractRequest(BaseModel):
+    action_type: str = Field(default="pet")  # pet | play | hug | kiss | wave | highfive
+    message: str | None = Field(default=None, max_length=120)
+
+
+INTERACT_META: dict[str, dict[str, str]] = {
+    "pet": {
+        "label": "Погладить",
+        "bubble": "Мурр... так приятно и уютно!",
+        "tg_icon": "🐾",
+        "tg_phrase": "передал(а) тебе нежное поглаживание",
+    },
+    "play": {
+        "label": "Поиграть",
+        "bubble": "Ура! Поиграем вместе!",
+        "tg_icon": "✨",
+        "tg_phrase": "зовёт тебя поиграть вместе",
+    },
+    "hug": {
+        "label": "Обнимашки",
+        "bubble": "Крепкие обнимашки для тебя!",
+        "tg_icon": "🤗",
+        "tg_phrase": "передал(а) тебе крепкие обнимашки",
+    },
+    "kiss": {
+        "label": "Поцелуйчик",
+        "bubble": "Нежный поцелуйчик прямо в щёчку!",
+        "tg_icon": "💋",
+        "tg_phrase": "передал(а) тебе сладкий поцелуйчик",
+    },
+    "wave": {
+        "label": "Передать привет",
+        "bubble": "Машет лапкой и передаёт привет!",
+        "tg_icon": "👋",
+        "tg_phrase": "передал(а) тебе тёплый привет",
+    },
+    "highfive": {
+        "label": "Дать пять",
+        "bubble": "Дай пять лапкой!",
+        "tg_icon": "🙌",
+        "tg_phrase": "передал(а) тебе бодрое «дай пять»",
+    },
+}
 
 
 @router.get("")
@@ -220,3 +282,185 @@ async def update_pet(
             )
 
     return {"pet": state}
+
+
+@router.get("/wardrobe")
+async def get_pet_wardrobe(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    pet = await get_or_create_pet(db, couple.id)
+    wardrobe = await evaluate_wardrobe_state(db, couple, pet)
+    return {"wardrobe": wardrobe}
+
+
+@router.patch("/wardrobe")
+async def update_pet_wardrobe(
+    body: UpdateWardrobeRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    pet = await get_or_create_pet(db, couple.id, for_update=True)
+    eval_state = await evaluate_wardrobe_state(db, couple, pet)
+
+    unlocked_by_slot: dict[str, set[str]] = {
+        slot: {it["key"] for it in items if it["unlocked"]}
+        for slot, items in eval_state["slots"].items()
+    }
+
+    requested = {
+        "head": body.head,
+        "eyes": body.eyes,
+        "neck": body.neck,
+        "top": body.top,
+        "left": body.left,
+        "right": body.right,
+    }
+    changed_titles: list[str] = []
+    any_changed = False
+
+    for slot, raw_val in requested.items():
+        if raw_val is None:
+            continue
+        val = raw_val.strip().lower()
+        if val != "none":
+            if val not in ITEMS_BY_SLOT.get(slot, {}):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Неизвестный аксессуар или предмет декора",
+                )
+            if val not in unlocked_by_slot.get(slot, set()):
+                item_meta = ITEMS_BY_SLOT[slot][val]
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"«{item_meta['title']}» пока закрыт — {item_meta['hint'].lower()}",
+                )
+        col = SLOT_TO_PET_COL[slot]
+        if getattr(pet, col, "none") != val:
+            setattr(pet, col, val)
+            any_changed = True
+            if val != "none":
+                changed_titles.append(ITEMS_BY_SLOT[slot][val]["title"])
+
+    await db.commit()
+    members = await get_space_members(db, couple.id)
+    pet_state = await serialize_pet_state(db, couple, current_user, members=members, pet=pet)
+    updated_wardrobe = await evaluate_wardrobe_state(db, couple, pet)
+
+    if any_changed and changed_titles:
+        partner = next((m for m in members if m.id != current_user.id), None)
+        if partner is not None:
+            items_txt = ", ".join(changed_titles[:3])
+            body_msg = f"🎀 {current_user.display_name} обновил(а) гардероб {pet.name}: {items_txt}"
+            background_tasks.add_task(
+                send_telegram_message,
+                partner.telegram_id,
+                format_space_notification(couple.name, couple.space_type, body_msg),
+                couple_id=couple.id,
+            )
+
+    return {"pet": pet_state, "wardrobe": updated_wardrobe, "equipped": get_equipped_dict(pet)}
+
+
+@router.post("/interact")
+async def interact_with_pet(
+    body: PetInteractRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    couple = await require_couple(db, current_user)
+    pet = await get_or_create_pet(db, couple.id)
+    is_friend = getattr(couple, "space_type", "couple") == "friend"
+
+    action_type = body.action_type.strip().lower()
+    allowed = {"pet", "play", "wave", "highfive"} if is_friend else {"pet", "play", "hug", "kiss"}
+    if action_type not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Неизвестное действие с питомцем",
+        )
+
+    meta = INTERACT_META[action_type]
+    custom_msg = body.message.strip()[:120] if body.message and body.message.strip() else None
+    bubble_text = custom_msg or meta["bubble"]
+
+    now_utc = datetime.utcnow()
+    cooldown_cutoff = now_utc - timedelta(seconds=PET_INTERACT_COOLDOWN_SECONDS)
+    anti_spam_cutoff = now_utc - timedelta(seconds=30)
+
+    # Check Telegram 10-minute cooldown for this user in this space
+    cd_res = await db.execute(
+        select(PetInteractionLog.created_at)
+        .where(
+            PetInteractionLog.couple_id == couple.id,
+            PetInteractionLog.actor_user_id == current_user.id,
+            PetInteractionLog.notified_partner.is_(True),
+            PetInteractionLog.created_at >= cooldown_cutoff,
+        )
+        .order_by(PetInteractionLog.created_at.desc())
+        .limit(1)
+    )
+    last_notified_at = cd_res.scalar_one_or_none()
+    cooldown_remaining = 0
+    if last_notified_at is not None:
+        cooldown_remaining = max(
+            0, int(PET_INTERACT_COOLDOWN_SECONDS - (now_utc - last_notified_at).total_seconds())
+        )
+
+    members = await get_space_members(db, couple.id)
+    partner = next((m for m in members if m.id != current_user.id), None)
+    should_notify = (partner is not None) and (cooldown_remaining == 0)
+
+    # Record interaction row (throttled to 1 log per 30s if not notifying to prevent achievement farming)
+    should_insert = should_notify
+    if not should_insert:
+        recent_res = await db.execute(
+            select(PetInteractionLog.id)
+            .where(
+                PetInteractionLog.couple_id == couple.id,
+                PetInteractionLog.actor_user_id == current_user.id,
+                PetInteractionLog.created_at >= anti_spam_cutoff,
+            )
+            .limit(1)
+        )
+        should_insert = recent_res.scalar_one_or_none() is None
+
+    if should_insert:
+        db.add(
+            PetInteractionLog(
+                couple_id=couple.id,
+                pet_id=pet.id,
+                actor_user_id=current_user.id,
+                action_type=action_type,
+                message_text=bubble_text,
+                notified_partner=should_notify,
+            )
+        )
+        await db.commit()
+
+    if should_notify and partner is not None:
+        cooldown_remaining = PET_INTERACT_COOLDOWN_SECONDS
+        note_line = f"\n«{custom_msg}»" if custom_msg else ""
+        tg_body = (
+            f"{meta['tg_icon']} {pet.name} {meta['tg_phrase']} от {current_user.display_name}!{note_line}"
+        )
+        background_tasks.add_task(
+            send_telegram_message,
+            partner.telegram_id,
+            format_space_notification(couple.name, couple.space_type, tg_body),
+            couple_id=couple.id,
+        )
+
+    return {
+        "ok": True,
+        "action_type": action_type,
+        "bubble_text": bubble_text,
+        "actor_name": current_user.display_name,
+        "notified_partner": should_notify,
+        "has_partner": partner is not None,
+        "cooldown_remaining_sec": cooldown_remaining,
+    }

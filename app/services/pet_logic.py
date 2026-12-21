@@ -13,14 +13,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models import (
     Couple,
+    ImportantDate,
     Pet,
     PetDailyFeed,
     PetDailySynergy,
+    PetInteractionLog,
     PetSpeciesProgress,
     PetStreakFreeze,
     User,
 )
 from app.services.couple_service import get_space_members
+from app.services.wardrobe_logic import get_equipped_dict
 
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
@@ -225,6 +228,143 @@ def get_pet_image_url(species: str, level: int, display_stage: str | None = None
 
 def format_date_ru(d: date) -> str:
     return f"{d.day} {MONTHS_GENITIVE_RU.get(d.month, '')}"
+
+
+def get_day_phase_info(now_local: datetime | None = None) -> dict[str, Any]:
+    """Compute local day/night phase (night sleep window is 23:00-07:00 Europe/Minsk)."""
+    now = now_local or settings.now_local()
+    h = now.hour
+    if h >= 23 or h < 7:
+        return {"day_phase": "night", "is_sleeping": True, "greeting": "Сладко дремлет ночью"}
+    if h < 11:
+        return {"day_phase": "morning", "is_sleeping": False, "greeting": "Доброе утро!"}
+    if h < 19:
+        return {"day_phase": "day", "is_sleeping": False, "greeting": "Рад видеть вас!"}
+    return {"day_phase": "evening", "is_sleeping": False, "greeting": "Уютного вечера!"}
+
+
+async def detect_today_holiday(
+    db: AsyncSession,
+    couple: Couple,
+    today: date,
+) -> dict[str, Any] | None:
+    """Detect if today matches any ImportantDate or couple anniversary for festive Pet mode."""
+    dates_res = await db.execute(
+        select(ImportantDate).where(ImportantDate.couple_id == couple.id)
+    )
+    for item in dates_res.scalars().all():
+        matched = False
+        if item.is_recurring:
+            if item.event_date.month == today.month and item.event_date.day == today.day:
+                matched = True
+            elif (
+                item.event_date.month == 2
+                and item.event_date.day == 29
+                and not calendar.isleap(today.year)
+                and today.month == 2
+                and today.day == 28
+            ):
+                matched = True
+        elif item.event_date == today:
+            matched = True
+
+        if matched:
+            years = today.year - item.event_date.year
+            subtitle = f"Уже {years} г. вместе!" if (item.is_recurring and years > 0) else "Особенный день для вас"
+            return {
+                "title": item.title,
+                "subtitle": subtitle,
+                "category": item.category or "special",
+                "source": "important_date",
+            }
+
+    if getattr(couple, "space_type", "couple") != "friend" and couple.relationship_start_date is not None:
+        start = couple.relationship_start_date
+        if start < today:
+            anniv_match = (start.month == today.month and start.day == today.day) or (
+                start.month == 2
+                and start.day == 29
+                and not calendar.isleap(today.year)
+                and today.month == 2
+                and today.day == 28
+            )
+            if anniv_match:
+                years = today.year - start.year
+                return {
+                    "title": "Годовщина отношений",
+                    "subtitle": f"Сегодня {years} г. с начала вашей истории!" if years > 0 else "Особенная дата вашей пары",
+                    "category": "anniversary",
+                    "source": "anniversary",
+                }
+    return None
+
+
+PET_INTERACT_COOLDOWN_SECONDS = 600  # 10 minutes between Telegram pet notes per user per space
+
+
+async def load_recent_pet_interaction(
+    db: AsyncSession,
+    couple: Couple,
+    pet: Pet,
+    current_user: User,
+    members: list[User],
+) -> tuple[dict[str, Any] | None, int]:
+    """Return (latest visible speech-bubble note within 6h, current_user Telegram cooldown seconds)."""
+    now_utc = datetime.utcnow()
+    six_hours_ago = now_utc - timedelta(hours=6)
+    cooldown_cutoff = now_utc - timedelta(seconds=PET_INTERACT_COOLDOWN_SECONDS)
+
+    # Check current user's Telegram notification cooldown
+    cd_res = await db.execute(
+        select(PetInteractionLog.created_at)
+        .where(
+            PetInteractionLog.couple_id == couple.id,
+            PetInteractionLog.actor_user_id == current_user.id,
+            PetInteractionLog.notified_partner.is_(True),
+            PetInteractionLog.created_at >= cooldown_cutoff,
+        )
+        .order_by(PetInteractionLog.created_at.desc())
+        .limit(1)
+    )
+    last_notified_at = cd_res.scalar_one_or_none()
+    cooldown_sec = 0
+    if last_notified_at is not None:
+        elapsed = (now_utc - last_notified_at).total_seconds()
+        cooldown_sec = max(0, int(PET_INTERACT_COOLDOWN_SECONDS - elapsed))
+
+    # Prefer partner's latest interaction note within 6 hours; fallback to own recent note
+    note_res = await db.execute(
+        select(PetInteractionLog)
+        .where(
+            PetInteractionLog.couple_id == couple.id,
+            PetInteractionLog.pet_id == pet.id,
+            PetInteractionLog.created_at >= six_hours_ago,
+        )
+        .order_by(PetInteractionLog.created_at.desc())
+        .limit(8)
+    )
+    recent_rows = list(note_res.scalars().all())
+    chosen = next((r for r in recent_rows if r.actor_user_id != current_user.id), None)
+    if chosen is None and recent_rows:
+        chosen = recent_rows[0]
+
+    if chosen is None:
+        return None, cooldown_sec
+
+    users_by_id = {m.id: m for m in members}
+    actor = users_by_id.get(chosen.actor_user_id)
+    return (
+        {
+            "id": chosen.id,
+            "action_type": chosen.action_type,
+            "message": chosen.message_text,
+            "actor_user_id": chosen.actor_user_id,
+            "actor_name": actor.display_name if actor else "Партнёр",
+            "from_partner": chosen.actor_user_id != current_user.id,
+            "created_at": chosen.created_at.isoformat() if chosen.created_at else None,
+        },
+        cooldown_sec,
+    )
 
 
 async def get_or_create_species_progress(
@@ -610,6 +750,11 @@ async def serialize_pet_state(
     xp_needed = xp_for_next_level(active_level)
     scene_key = pet.scene if getattr(pet, "scene", "none") in VALID_SCENES else "none"
     scene_info = SCENE_META[scene_key]
+    day_info = get_day_phase_info()
+    holiday_today = await detect_today_holiday(db, couple, today)
+    recent_note, interact_cooldown_sec = await load_recent_pet_interaction(
+        db, couple, pet, current_user, members
+    )
 
     return {
         "id": pet.id,
@@ -619,6 +764,13 @@ async def serialize_pet_state(
         "scene": scene_key,
         "scene_label": scene_info["label"],
         "scene_image_url": scene_info["image_url"],
+        "wardrobe": get_equipped_dict(pet),
+        "day_phase": day_info["day_phase"],
+        "is_sleeping": day_info["is_sleeping"],
+        "day_greeting": day_info["greeting"],
+        "holiday_today": holiday_today,
+        "recent_note": recent_note,
+        "interact_cooldown_sec": interact_cooldown_sec,
         "level": active_level,
         "stage": display_stage_key,
         "stage_label": display_stage_label,

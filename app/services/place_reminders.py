@@ -196,11 +196,15 @@ async def process_due_place_reminders(now_override: datetime | None = None) -> d
 
 
 async def run_place_reminders_loop(interval_seconds: int = 60) -> None:
-    """Periodic background loop delivering place reminders, silent auto-freezes, and Saturday 08:00 check-in alerts."""
+    """Periodic background loop delivering place reminders, silent auto-freezes, Saturday check-in alerts, and due letters."""
     from app.services.checkin_logic import process_saturday_checkin_notifications
+    from app.services.letters_logic import process_due_time_capsule_letters
     from app.services.pet_logic import process_auto_streak_freezes
 
-    logger.info("Background scheduler loop started (places + auto-freezes + weekend check-in, every %ds)", interval_seconds)
+    logger.info(
+        "Background scheduler loop started (places + auto-freezes + weekend check-in + letters, every %ds)",
+        interval_seconds,
+    )
     while True:
         try:
             stats = await process_due_place_reminders()
@@ -232,6 +236,15 @@ async def run_place_reminders_loop(interval_seconds: int = 60) -> None:
             raise
         except Exception as exc:
             logger.warning("Saturday check-in notification error: %s", exc)
+
+        try:
+            letters_notified = await process_due_time_capsule_letters()
+            if letters_notified:
+                logger.info("Sent due time-capsule letter notifications: %d", letters_notified)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Time-capsule letter notification error: %s", exc)
 
         await asyncio.sleep(interval_seconds)
 
