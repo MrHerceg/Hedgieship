@@ -408,14 +408,58 @@ async def sync_pet_streak_fields(
         changed = True
     if changed:
         await db.flush()
+        db.info["needs_commit"] = True
     return changed
 
 
+def _find_auto_freeze_gap(
+    fed_days: set[date],
+    frozen_days: set[date],
+    today: date,
+    freezes_remaining: int,
+) -> list[date]:
+    """Return past missed dates that should be silently auto-frozen to preserve an active streak.
+
+    Only bridges completed past days up to yesterday when:
+    - Yesterday is NOT already covered (fed or frozen)
+    - There is an active streak (>= 1 fed day) immediately before the gap
+    - Available freezes >= gap length (never wastes freezes on an unbridgeable gap)
+    """
+    if freezes_remaining <= 0 or not fed_days:
+        return []
+    yesterday = today - timedelta(days=1)
+    covered = fed_days | frozen_days
+    if yesterday in covered:
+        return []
+
+    past_covered = [d for d in covered if d < today]
+    if not past_covered:
+        return []
+    last_covered = max(past_covered)
+
+    # Confirm the chain ending at last_covered actually has >= 1 fed day
+    cursor = last_covered
+    chain_fed = 0
+    while cursor in covered:
+        if cursor in fed_days:
+            chain_fed += 1
+        cursor -= timedelta(days=1)
+    if chain_fed <= 0:
+        return []
+
+    gap_days = (yesterday - last_covered).days
+    if gap_days < 1 or gap_days > freezes_remaining:
+        return []
+
+    return [last_covered + timedelta(days=offset) for offset in range(1, gap_days + 1)]
+
+
 async def recalculate_pet_streak(db: AsyncSession, pet: Pet, today: date) -> tuple[int, set[date], set[date]]:
-    """Recompute active streak from completed synergy days and streak freezes.
+    """Recompute active streak from completed synergy days and automatic silent streak freezes.
 
     A completed day (both partners reached 30/30) increments the streak flame.
-    A frozen day preserves continuity across a missed day without breaking the chain.
+    If both partners missed yesterday (or a short bridgeable gap) and freezes remain,
+    a streak freeze is applied automatically and silently (no notifications).
     """
     syn_res = await db.execute(
         select(PetDailySynergy.feed_date).where(
@@ -430,9 +474,72 @@ async def recalculate_pet_streak(db: AsyncSession, pet: Pet, today: date) -> tup
     )
     frozen_days: set[date] = set(frz_res.scalars().all())
 
+    # Fast check before acquiring a row lock: only lock Pet when an auto-freeze is actually needed
+    candidate_dates = _find_auto_freeze_gap(fed_days, frozen_days, today, int(pet.freezes_remaining or 0))
+    if candidate_dates:
+        locked_pet = (
+            await db.execute(select(Pet).where(Pet.id == pet.id).with_for_update())
+        ).scalar_one()
+        # Re-read under lock so concurrent midnight requests never double-consume a freeze
+        syn_res2 = await db.execute(
+            select(PetDailySynergy.feed_date).where(
+                PetDailySynergy.pet_id == pet.id,
+                PetDailySynergy.bonus_awarded.is_(True),
+            )
+        )
+        fed_days = set(syn_res2.scalars().all())
+        frz_res2 = await db.execute(
+            select(PetStreakFreeze.freeze_date).where(PetStreakFreeze.pet_id == pet.id)
+        )
+        frozen_days = set(frz_res2.scalars().all())
+
+        dates_to_freeze = _find_auto_freeze_gap(
+            fed_days, frozen_days, today, int(locked_pet.freezes_remaining or 0)
+        )
+        applied_any = False
+        for d in dates_to_freeze:
+            if locked_pet.freezes_remaining <= 0:
+                break
+            ins_res = await db.execute(
+                mysql_insert(PetStreakFreeze)
+                .values(
+                    pet_id=locked_pet.id,
+                    freeze_date=d,
+                    used_by_user_id=None,
+                )
+                .prefix_with("IGNORE")
+            )
+            if ins_res.rowcount == 1:
+                locked_pet.freezes_remaining = max(0, locked_pet.freezes_remaining - 1)
+                frozen_days.add(d)
+                applied_any = True
+        if applied_any:
+            pet.freezes_remaining = locked_pet.freezes_remaining
+            await db.flush()
+            db.info["needs_commit"] = True
+
     streak, latest_covered = compute_streak_from_days(fed_days, frozen_days, today)
     await sync_pet_streak_fields(db, pet, streak, latest_covered)
     return streak, fed_days, frozen_days
+
+
+async def process_auto_streak_freezes(today_override: date | None = None) -> int:
+    """Background pass: silently apply automatic streak freezes for any space that missed yesterday."""
+    from app.database import async_session_factory
+
+    today = today_override or settings.today_local()
+    applied_pets = 0
+    async with async_session_factory() as db:
+        pets_res = await db.execute(select(Pet).where(Pet.freezes_remaining > 0))
+        pets = list(pets_res.scalars().all())
+        for pet in pets:
+            before = int(pet.freezes_remaining or 0)
+            await recalculate_pet_streak(db, pet, today)
+            if int(pet.freezes_remaining or 0) < before:
+                applied_pets += 1
+        if db.new or db.dirty or db.deleted or db.info.pop("needs_commit", False):
+            await db.commit()
+    return applied_pets
 
 
 async def serialize_pet_state(
@@ -681,7 +788,7 @@ async def get_streak_calendar(
 
     pet = await get_or_create_pet(db, couple.id)
     streak, fed_days, frozen_days = await recalculate_pet_streak(db, pet, today)
-    if db.new or db.dirty or db.deleted:
+    if db.new or db.dirty or db.deleted or db.info.pop("needs_commit", False):
         await db.commit()
 
     first_day = date(target_year, target_month, 1)
@@ -706,8 +813,6 @@ async def get_streak_calendar(
             partner_taps_map[row.feed_date] = row.taps
 
     couple_since = _couple_start_calendar_date(couple, fed_days, today)
-    min_freeze_date = max(couple_since, today - timedelta(days=MAX_FREEZE_LOOKBACK_DAYS))
-    can_use_any_freeze = pet.freezes_remaining > 0
 
     days_list: list[dict[str, Any]] = []
     for day_num in range(1, days_in_month + 1):
@@ -717,22 +822,16 @@ async def get_streak_calendar(
 
         if d in fed_days:
             day_status = "fed"
-            can_freeze = False
         elif d in frozen_days:
             day_status = "frozen"
-            can_freeze = False
         elif d > today:
             day_status = "future"
-            can_freeze = False
         elif d < couple_since:
             day_status = "before_couple"
-            can_freeze = False
         elif d == today:
             day_status = "today_pending"
-            can_freeze = can_use_any_freeze and d >= min_freeze_date
         else:
             day_status = "partial" if (my_t > 0 or partner_t > 0) else "missed"
-            can_freeze = can_use_any_freeze and d >= min_freeze_date
 
         days_list.append(
             {
@@ -743,7 +842,7 @@ async def get_streak_calendar(
                 "is_today": d == today,
                 "my_taps": my_t,
                 "partner_taps": partner_t,
-                "can_freeze": can_freeze,
+                "can_freeze": False,
             }
         )
 
@@ -759,6 +858,7 @@ async def get_streak_calendar(
         "total_fed_days": len(fed_days),
         "freezes_remaining": pet.freezes_remaining,
         "freezes_total": MAX_FREEZES_PER_COUPLE,
+        "auto_freeze_enabled": True,
         "partner_name": partner.display_name if partner else None,
         "days": days_list,
     }

@@ -340,6 +340,43 @@ class NotificationBatch(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
 
+class TrackedNotification(Base):
+    """Live-tracked Telegram notifications (batched lists & item alerts) that edit or auto-delete on completion/deletion."""
+
+    __tablename__ = "tracked_notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    actor_user_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    space_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    space_type: Mapped[str] = mapped_column(String(16), default="couple", nullable=False)
+    recipient_telegram_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
+    telegram_message_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
+    items_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class WeeklyCheckinNotification(Base):
+    """Deduplication log for Saturday 08:00 AM weekly check-in opening notifications."""
+
+    __tablename__ = "weekly_checkin_notifications"
+    __table_args__ = (
+        UniqueConstraint("couple_id", "week_start", name="uq_checkin_notif_couple_week"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    couple_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("couples.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    week_start: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
 class PlaceItem(Base):
     __tablename__ = "place_items"
 

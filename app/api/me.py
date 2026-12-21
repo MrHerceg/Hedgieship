@@ -124,7 +124,7 @@ async def build_bootstrap_response(db: AsyncSession, current_user: User) -> dict
         pet=pet,
         streak_info=streak_info,
     )
-    if db.new or db.dirty or db.deleted:
+    if db.new or db.dirty or db.deleted or db.info.pop("needs_commit", False):
         await db.commit()
 
     # Today's moods (scoped by member user IDs so daily mood works across all user spaces)

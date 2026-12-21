@@ -57,7 +57,7 @@ async def get_pet(
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
     pet_data = await serialize_pet_state(db, couple, current_user)
-    if db.new or db.dirty or db.deleted:
+    if db.new or db.dirty or db.deleted or db.info.pop("needs_commit", False):
         await db.commit()
     return {"pet": pet_data}
 
@@ -77,39 +77,14 @@ async def get_pet_streak_calendar(
 @router.post("/freeze")
 async def freeze_streak_day(
     body: FreezeDayRequest,
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    couple = await require_couple(db, current_user)
-    try:
-        result = await apply_streak_freeze(
-            db=db,
-            couple=couple,
-            current_user=current_user,
-            freeze_date=body.freeze_date,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    partner_tg_id = result.pop("partner_telegram_id", None)
-    freeze_label = result.pop("freeze_date_label", body.freeze_date.isoformat())
-    pet_state = result["pet"]
-
-    if partner_tg_id:
-        body_msg = (
-            f"❄️ {current_user.display_name} заморозил(а) огонёк за {freeze_label} · "
-            f"🔥 {pet_state['streak_days']} дн. (осталось {pet_state['freezes_remaining']}/{pet_state['freezes_total']})"
-        )
-        background_tasks.add_task(
-            send_telegram_message,
-            partner_tg_id,
-            format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
-        )
-
-    result["quests_summary"] = (await evaluate_quests_state(db, couple, current_user))["summary"]
-    return result
+    await require_couple(db, current_user)
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Заморозки срабатывают автоматически при пропуске дня — вручную активировать их не нужно.",
+    )
 
 
 @router.post("/tap")
