@@ -1092,17 +1092,69 @@
   });
 
   // =========================================================================
-  // Interactive Photo Cropper Overlay (Pan, Pinch/Slider Zoom, Rotate, Ratios)
   // =========================================================================
-  function openImageCropper(imageSource, defaultRatio, onConfirm) {
-    const RATIOS = [
-      { id: "square", label: "1:1", w: 268, h: 268, outW: 840, outH: 840 },
-      { id: "landscape", label: "4:3", w: 284, h: 213, outW: 880, outH: 660 },
-      { id: "poster", label: "3:4", w: 216, h: 288, outW: 660, outH: 880 },
-    ];
+  // Interactive WYSIWYG Photo Cropper (Exact Section Format + Live Previews)
+  // =========================================================================
+  const CROP_PRESETS = {
+    gifts: {
+      id: "gifts",
+      sectionLabel: "Подарки",
+      ratioLabel: "1:1",
+      w: 244,
+      h: 244,
+      outW: 840,
+      outH: 840,
+      cardMiniW: 54,
+      cardMiniH: 54,
+      detailMiniW: 60,
+      detailMiniH: 60,
+    },
+    dreams: {
+      id: "dreams",
+      sectionLabel: "Мечты",
+      ratioLabel: "1:1",
+      w: 244,
+      h: 244,
+      outW: 840,
+      outH: 840,
+      cardMiniW: 54,
+      cardMiniH: 54,
+      detailMiniW: 60,
+      detailMiniH: 60,
+    },
+    watch: {
+      id: "watch",
+      sectionLabel: "Посмотреть",
+      ratioLabel: "3:4",
+      w: 186,
+      h: 248,
+      outW: 660,
+      outH: 880,
+      cardMiniW: 44,
+      cardMiniH: 58,
+      detailMiniW: 46,
+      detailMiniH: 61,
+    },
+    places: {
+      id: "places",
+      sectionLabel: "Места",
+      ratioLabel: "16:10",
+      w: 288,
+      h: 180,
+      outW: 960,
+      outH: 600,
+      cardMiniW: 76,
+      cardMiniH: 48,
+      detailMiniW: 76,
+      detailMiniH: 48,
+    },
+  };
 
-    let activeRatio = RATIOS.find((r) => r.id === defaultRatio) || RATIOS[0];
+  function openImageCropper(imageSource, presetKey, onConfirm) {
+    const preset = CROP_PRESETS[presetKey] || CROP_PRESETS.gifts;
+
     let rotation = 0; // 0, 90, 180, 270
+    let fitMode = false; // false = fill frame (cover), true = fit whole photo cleanly inside exact ratio
     let zoom = 1;
     let offsetX = 0;
     let offsetY = 0;
@@ -1130,9 +1182,9 @@
     function getMetrics() {
       const srcW = orientedCanvas ? orientedCanvas.width : 1;
       const srcH = orientedCanvas ? orientedCanvas.height : 1;
-      const vw = activeRatio.w;
-      const vh = activeRatio.h;
-      const baseScale = Math.max(vw / srcW, vh / srcH);
+      const vw = preset.w;
+      const vh = preset.h;
+      const baseScale = fitMode ? Math.min(vw / srcW, vh / srcH) : Math.max(vw / srcW, vh / srcH);
       const scale = baseScale * zoom;
       const drawW = srcW * scale;
       const drawH = srcH * scale;
@@ -1147,6 +1199,35 @@
       offsetY = Math.max(-maxOffY, Math.min(maxOffY, offsetY));
     }
 
+    function renderFrameToContext(targetCtx, targetW, targetH) {
+      if (!orientedCanvas) return;
+      const { srcW, srcH, vw, vh, drawW, drawH } = getMetrics();
+      const ratioX = targetW / vw;
+      const ratioY = targetH / vh;
+
+      targetCtx.save();
+      if (fitMode) {
+        // Soft blurred backdrop so uncropped screenshots look cohesive in the exact aspect ratio
+        const coverScale = Math.max(targetW / srcW, targetH / srcH);
+        const bgW = srcW * coverScale;
+        const bgH = srcH * coverScale;
+        targetCtx.fillStyle = "#f4edf2";
+        targetCtx.fillRect(0, 0, targetW, targetH);
+        targetCtx.save();
+        targetCtx.filter = "blur(16px)";
+        targetCtx.globalAlpha = 0.42;
+        targetCtx.drawImage(orientedCanvas, (targetW - bgW) / 2, (targetH - bgH) / 2, bgW, bgH);
+        targetCtx.restore();
+      } else {
+        targetCtx.fillStyle = "#1f1920";
+        targetCtx.fillRect(0, 0, targetW, targetH);
+      }
+      const dx = (vw / 2 + offsetX - drawW / 2) * ratioX;
+      const dy = (vh / 2 + offsetY - drawH / 2) * ratioY;
+      targetCtx.drawImage(orientedCanvas, dx, dy, drawW * ratioX, drawH * ratioY);
+      targetCtx.restore();
+    }
+
     function closeCropper() {
       els.cropOverlay.classList.add("hidden");
       els.cropOverlay.innerHTML = "";
@@ -1155,18 +1236,47 @@
     els.cropOverlay.innerHTML = `
       <div class="crop-dialog">
         <div class="sheet-header" style="margin-bottom: 0;">
-          <h3 class="sheet-title">Кадрирование фото</h3>
+          <div>
+            <h3 class="sheet-title">Кадрирование фото</h3>
+            <p class="crop-format-sub">Формат раздела «${esc(preset.sectionLabel)}» · ${esc(preset.ratioLabel)}</p>
+          </div>
           <button type="button" class="sheet-close-btn" id="crop-close-btn">${ICONS.close}</button>
         </div>
 
         <div class="crop-stage-wrap">
-          <div class="crop-viewport" id="crop-viewport" style="width:${activeRatio.w}px;height:${activeRatio.h}px;">
+          <div class="crop-viewport" id="crop-viewport" style="width:${preset.w}px;height:${preset.h}px;">
             <canvas id="crop-canvas" class="crop-canvas"></canvas>
             <div class="crop-grid-lines"></div>
           </div>
         </div>
 
-        <p class="crop-hint">Передвигайте фото пальцем и регулируйте масштаб</p>
+        <div class="crop-live-previews">
+          <div class="crop-preview-item">
+            <div class="crop-mini-card">
+              <canvas
+                id="crop-mini-list"
+                class="crop-mini-canvas"
+                style="width:${preset.cardMiniW}px;height:${preset.cardMiniH}px;"
+              ></canvas>
+              <div class="crop-mini-lines"><span></span><span class="short"></span></div>
+            </div>
+            <span class="crop-preview-cap">В списке</span>
+          </div>
+          <div class="crop-preview-item">
+            <div class="crop-mini-detail">
+              <canvas
+                id="crop-mini-open"
+                class="crop-mini-canvas"
+                style="width:${preset.detailMiniW}px;height:${preset.detailMiniH}px;"
+              ></canvas>
+            </div>
+            <span class="crop-preview-cap">При открытии</span>
+          </div>
+        </div>
+
+        <p class="crop-hint">
+          Двигайте фото пальцем — в карточке и при открытии оно отобразится точно так же, без лишней обрезки
+        </p>
 
         <div class="crop-controls-row">
           <span style="font-size: 12px; font-weight: 800; color: var(--text-secondary);">Зум</span>
@@ -1175,15 +1285,9 @@
         </div>
 
         <div class="crop-ratio-row">
-          <div class="crop-ratio-pills">
-            ${RATIOS.map(
-              (r) => `
-              <button type="button" class="filter-pill ${r.id === activeRatio.id ? "active" : ""}"
-                      style="height: 32px; padding: 0 11px; font-size: 12px;" data-crop-ratio="${r.id}">
-                ${r.label}
-              </button>`
-            ).join("")}
-          </div>
+          <button type="button" class="filter-pill" id="crop-fit-btn" style="height: 34px; padding: 0 12px; font-size: 12px;">
+            Вместить целиком
+          </button>
           <button type="button" class="btn btn-soft btn-sm" id="crop-rotate-btn" aria-label="Повернуть на 90 градусов">
             ${ICONS.rotateCw}
             <span>90°</span>
@@ -1194,10 +1298,6 @@
           <button type="button" class="btn btn-outline" id="crop-cancel-btn">Отмена</button>
           <button type="button" class="btn btn-primary" id="crop-apply-btn">Применить</button>
         </div>
-
-        <button type="button" class="crop-skip-btn" id="crop-no-crop-btn">
-          Загрузить без обрезки
-        </button>
       </div>
     `;
     els.cropOverlay.classList.remove("hidden");
@@ -1205,68 +1305,64 @@
     const viewport = document.getElementById("crop-viewport");
     const canvas = document.getElementById("crop-canvas");
     const ctx = canvas.getContext("2d");
+    const miniListCanvas = document.getElementById("crop-mini-list");
+    const miniListCtx = miniListCanvas ? miniListCanvas.getContext("2d") : null;
+    const miniOpenCanvas = document.getElementById("crop-mini-open");
+    const miniOpenCtx = miniOpenCanvas ? miniOpenCanvas.getContext("2d") : null;
     const zoomSlider = document.getElementById("crop-zoom-slider");
     const zoomVal = document.getElementById("crop-zoom-val");
+    const fitBtn = document.getElementById("crop-fit-btn");
     const applyBtn = document.getElementById("crop-apply-btn");
-    const noCropBtn = document.getElementById("crop-no-crop-btn");
 
     function drawPreview() {
       if (!orientedCanvas) return;
       clampOffsets();
-      const { vw, vh, drawW, drawH } = getMetrics();
+      const { vw, vh } = getMetrics();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      viewport.style.width = `${vw}px`;
-      viewport.style.height = `${vh}px`;
       if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
         canvas.width = Math.round(vw * dpr);
         canvas.height = Math.round(vh * dpr);
       }
-
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#1f1920";
-      ctx.fillRect(0, 0, vw, vh);
-      const dx = vw / 2 + offsetX - drawW / 2;
-      const dy = vh / 2 + offsetY - drawH / 2;
-      ctx.drawImage(orientedCanvas, dx, dy, drawW, drawH);
+      renderFrameToContext(ctx, vw, vh);
       ctx.restore();
+
+      // Update real-time card & detail mini previews
+      if (miniListCanvas && miniListCtx) {
+        const mw = Math.round(preset.cardMiniW * dpr);
+        const mh = Math.round(preset.cardMiniH * dpr);
+        if (miniListCanvas.width !== mw || miniListCanvas.height !== mh) {
+          miniListCanvas.width = mw;
+          miniListCanvas.height = mh;
+        }
+        miniListCtx.clearRect(0, 0, mw, mh);
+        renderFrameToContext(miniListCtx, mw, mh);
+      }
+      if (miniOpenCanvas && miniOpenCtx) {
+        const ow = Math.round(preset.detailMiniW * dpr);
+        const oh = Math.round(preset.detailMiniH * dpr);
+        if (miniOpenCanvas.width !== ow || miniOpenCanvas.height !== oh) {
+          miniOpenCanvas.width = ow;
+          miniOpenCanvas.height = oh;
+        }
+        miniOpenCtx.clearRect(0, 0, ow, oh);
+        renderFrameToContext(miniOpenCtx, ow, oh);
+      }
 
       zoomSlider.value = String(zoom);
       zoomVal.textContent = `${zoom.toFixed(1)}x`;
+      if (fitBtn) fitBtn.classList.toggle("active", fitMode);
     }
 
     function exportCroppedDataUrl() {
-      const { vw, vh, scale, drawW, drawH } = getMetrics();
       const out = document.createElement("canvas");
-      out.width = activeRatio.outW;
-      out.height = activeRatio.outH;
+      out.width = preset.outW;
+      out.height = preset.outH;
       const outCtx = out.getContext("2d");
-
-      const sx = (drawW / 2 - vw / 2 - offsetX) / scale;
-      const sy = (drawH / 2 - vh / 2 - offsetY) / scale;
-      const sw = vw / scale;
-      const sh = vh / scale;
-
-      outCtx.fillStyle = "#ffffff";
-      outCtx.fillRect(0, 0, out.width, out.height);
-      outCtx.drawImage(orientedCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      renderFrameToContext(outCtx, out.width, out.height);
       return out.toDataURL("image/jpeg", 0.9);
-    }
-
-    function exportUncroppedDataUrl() {
-      const srcW = orientedCanvas.width;
-      const srcH = orientedCanvas.height;
-      const maxEdge = 1280;
-      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
-      const out = document.createElement("canvas");
-      out.width = Math.max(1, Math.round(srcW * scale));
-      out.height = Math.max(1, Math.round(srcH * scale));
-      const outCtx = out.getContext("2d");
-      outCtx.fillStyle = "#ffffff";
-      outCtx.fillRect(0, 0, out.width, out.height);
-      outCtx.drawImage(orientedCanvas, 0, 0, out.width, out.height);
-      return out.toDataURL("image/jpeg", 0.88);
     }
 
     // Pan & pinch-to-zoom handlers on viewport
@@ -1354,21 +1450,16 @@
       drawPreview();
     });
 
-    els.cropOverlay.querySelectorAll("[data-crop-ratio]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-crop-ratio");
-        const found = RATIOS.find((r) => r.id === id);
-        if (!found) return;
+    if (fitBtn) {
+      fitBtn.addEventListener("click", () => {
         haptic("select");
-        activeRatio = found;
+        fitMode = !fitMode;
+        zoom = 1;
         offsetX = 0;
         offsetY = 0;
-        els.cropOverlay.querySelectorAll("[data-crop-ratio]").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-crop-ratio") === id);
-        });
         drawPreview();
       });
-    });
+    }
 
     document.getElementById("crop-rotate-btn").addEventListener("click", () => {
       haptic("select");
@@ -1385,7 +1476,6 @@
     applyBtn.addEventListener("click", async () => {
       if (!orientedCanvas) return;
       applyBtn.disabled = true;
-      noCropBtn.disabled = true;
       applyBtn.textContent = "Загружаем...";
       try {
         const dataUrl = exportCroppedDataUrl();
@@ -1395,26 +1485,7 @@
       } catch (err) {
         showToast(err.message || "Не удалось сохранить фото");
         applyBtn.disabled = false;
-        noCropBtn.disabled = false;
         applyBtn.textContent = "Применить";
-      }
-    });
-
-    noCropBtn.addEventListener("click", async () => {
-      if (!orientedCanvas) return;
-      applyBtn.disabled = true;
-      noCropBtn.disabled = true;
-      noCropBtn.textContent = "Загружаем оригинал...";
-      try {
-        const dataUrl = exportUncroppedDataUrl();
-        await onConfirm(dataUrl);
-        haptic("notify", "success");
-        cleanupAndClose();
-      } catch (err) {
-        showToast(err.message || "Не удалось сохранить фото");
-        applyBtn.disabled = false;
-        noCropBtn.disabled = false;
-        noCropBtn.textContent = "Загрузить без обрезки";
       }
     });
 
@@ -2250,23 +2321,33 @@
                     <div class="checkin-banner-title">Чек-ин недели · ${esc(state.checkinBrief.week_label)}</div>
                     <div class="checkin-banner-sub">
                       ${
-                        state.checkinBrief.both_completed
-                          ? "Ответы обоих открыты — смотрите графики и сравнение"
-                          : state.checkinBrief.my_completed
-                            ? `Ваши ответы сохранены, ждём ${esc(couple.partner ? couple.partner.display_name : "партнёра")}`
-                            : state.checkinBrief.partner_completed
-                              ? `${esc(couple.partner ? couple.partner.display_name : "Партнёр")} уже прошёл(а) опрос`
-                              : "10 вопросов от 1 до 5 о вашей неделе и графики"
+                        !state.checkinBrief.is_open && !state.checkinBrief.both_completed
+                          ? `Откроется ${esc(state.checkinBrief.next_open_label || "в субботу")} (сб–вс) · Прошлые графики доступны всегда`
+                          : state.checkinBrief.both_completed
+                            ? "Ответы обоих открыты — смотрите графики и сравнение"
+                            : state.checkinBrief.my_completed
+                              ? `Ваши ответы сохранены, ждём ${esc(couple.partner ? couple.partner.display_name : "партнёра")}`
+                              : state.checkinBrief.partner_completed
+                                ? `${esc(couple.partner ? couple.partner.display_name : "Партнёр")} уже прошёл(а) опрос`
+                                : "Открыт на выходных · 10 вопросов от 1 до 5 о вашей неделе"
                       }
                     </div>
                   </div>
                 </div>
                 <div class="checkin-banner-actions">
-                  <button type="button" class="btn ${state.checkinBrief.my_completed ? "btn-soft" : "btn-primary"} btn-sm" id="btn-open-weekly-checkin">
-                    ${ICONS.checklist}
-                    <span>${state.checkinBrief.both_completed ? "Ответы" : state.checkinBrief.my_completed ? "Статус" : "Пройти опрос"}</span>
+                  <button type="button" class="btn ${!state.checkinBrief.is_open || state.checkinBrief.my_completed ? "btn-soft" : "btn-primary"} btn-sm" id="btn-open-weekly-checkin">
+                    ${!state.checkinBrief.is_open && !state.checkinBrief.both_completed ? ICONS.lock : ICONS.checklist}
+                    <span>${
+                      state.checkinBrief.both_completed
+                        ? "Ответы"
+                        : !state.checkinBrief.is_open
+                          ? "Откроется в сб"
+                          : state.checkinBrief.my_completed
+                            ? "Статус"
+                            : "Пройти опрос"
+                    }</span>
                   </button>
-                  <button type="button" class="btn ${state.checkinBrief.both_completed ? "btn-primary" : "btn-outline"} btn-sm" id="btn-open-weekly-charts">
+                  <button type="button" class="btn ${!state.checkinBrief.is_open || state.checkinBrief.both_completed ? "btn-primary" : "btn-outline"} btn-sm" id="btn-open-weekly-charts">
                     ${ICONS.chartLine}
                     <span>Графики</span>
                   </button>
@@ -2961,7 +3042,6 @@
     let viewMonth = initMonth || null;
     let calData = null;
     let selectedDate = null;
-    let confirmFreezeDate = null;
 
     openSheet(
       `
@@ -2980,8 +3060,6 @@
 
         function pickDefaultSelected(cal) {
           const days = cal.days || [];
-          const missed = [...days].reverse().find((d) => d.can_freeze && d.status !== "today_pending");
-          if (missed) return missed.date;
           const todayItem = days.find((d) => d.is_today);
           if (todayItem) return todayItem.date;
           const lastActive = [...days].reverse().find((d) => d.status === "fed" || d.status === "frozen");
@@ -3028,41 +3106,22 @@
 
             if (selDay.status === "fed") {
               statusTitle = "Огонёк зажжён";
-              statusDesc = `Оба партнёра покормили питомца (30/30 от каждого).`;
+              statusDesc = `Оба участника покормили питомца (30/30 от каждого).`;
             } else if (selDay.status === "frozen") {
-              statusTitle = "День заморожен";
-              statusDesc = "Заморозка защитила ваш огонёк активности в этот день.";
+              statusTitle = "Автозаморозка";
+              statusDesc = "Заморозка сработала автоматически и сохранила ваш огонёк активности в этот день.";
             } else if (selDay.status === "today_pending") {
               statusTitle = "Сегодня";
-              statusDesc = `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Завершите оба по 30 тапов — или защитите день заморозкой.`;
+              statusDesc =
+                cal.freezes_remaining > 0
+                  ? `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Если забудете покормить до полуночи, заморозка сработает автоматически.`
+                  : `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Заморозок не осталось — успейте покормить питомца вдвоём до 00:00.`;
             } else if (selDay.status === "partial") {
               statusTitle = "Не завершено";
-              statusDesc = `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. Питомца не покормили оба партнёра — можно восстановить цепочку заморозкой.`;
+              statusDesc = `Твои тапы: ${selDay.my_taps}/30 · ${partnerLabel}: ${selDay.partner_taps}/30. В этот день питомца не покормили оба участника.`;
             } else {
               statusTitle = "Пропущенный день";
-              statusDesc = "В этот день питомца не покормили оба партнёра. Заморозка восстановит непрерывность огонька.";
-            }
-
-            let freezeActionHtml = "";
-            if (selDay.can_freeze) {
-              const isConfirming = confirmFreezeDate === selDay.date;
-              freezeActionHtml = `
-                <button type="button" class="btn btn-frost btn-block btn-sm" style="height: 44px; margin-top: 12px;" id="btn-apply-freeze">
-                  ${ICONS.snowflake}
-                  <span>${
-                    isConfirming
-                      ? `Подтвердить заморозку за ${esc(selDay.label_ru)}`
-                      : `Использовать заморозку (${cal.freezes_remaining}/${cal.freezes_total})`
-                  }</span>
-                </button>`;
-            } else if (
-              (selDay.status === "missed" || selDay.status === "partial") &&
-              cal.freezes_remaining <= 0
-            ) {
-              freezeActionHtml = `
-                <p style="margin: 10px 0 0; font-size: 12px; font-weight: 700; color: var(--text-muted);">
-                  Все 3 заморозки пары уже использованы.
-                </p>`;
+              statusDesc = "В этот день питомца не покормили оба участника.";
             }
 
             detailHtml = `
@@ -3072,7 +3131,6 @@
                   <span class="priority-pill">${esc(statusTitle)}</span>
                 </div>
                 <p class="cal-detail-desc">${esc(statusDesc)}</p>
-                ${freezeActionHtml}
               </div>`;
           }
 
@@ -3088,7 +3146,7 @@
               </div>
               <div class="streak-stat-card frost">
                 <span class="streak-stat-num">${ICONS.snowflake}<span>${cal.freezes_remaining}/${cal.freezes_total}</span></span>
-                <span class="streak-stat-label">Заморозки</span>
+                <span class="streak-stat-label">Автозаморозки</span>
               </div>
             </div>
 
@@ -3117,6 +3175,11 @@
             </div>
 
             ${detailHtml}
+
+            <div class="privacy-note-bar" style="margin-top: 10px; margin-bottom: 0;">
+              ${ICONS.snowflake}
+              <span>Заморозки срабатывают автоматически при пропуске дня, если они есть в наличии</span>
+            </div>
           `;
 
           root.querySelector("#cal-prev-month").addEventListener("click", () => {
@@ -3138,47 +3201,14 @@
               if (btn.disabled) return;
               haptic("select");
               selectedDate = btn.getAttribute("data-cal-date");
-              confirmFreezeDate = null;
               renderCalendarContent();
             });
           });
-
-          const freezeBtn = root.querySelector("#btn-apply-freeze");
-          if (freezeBtn && selDay) {
-            freezeBtn.addEventListener("click", async () => {
-              if (confirmFreezeDate !== selDay.date) {
-                confirmFreezeDate = selDay.date;
-                haptic("select");
-                renderCalendarContent();
-                return;
-              }
-              freezeBtn.disabled = true;
-              try {
-                const res = await API.freezeStreakDay(selDay.date);
-                state.pet = res.pet;
-                syncActiveSpacePetInState(res.pet);
-                if (res.quests_summary) {
-                  applyQuestsSummaryUpdate(res.quests_summary, false);
-                }
-                calData = res.calendar;
-                confirmFreezeDate = null;
-                syncPetCardDOM();
-                haptic("notify", "success");
-                showToast(`Заморозка применена! Огонёк: ${res.pet.streak_days} дн.`, true);
-                renderCalendarContent();
-              } catch (err) {
-                haptic("notify", "error");
-                showToast(err.message);
-                freezeBtn.disabled = false;
-              }
-            });
-          }
         }
 
         async function loadMonth(y, m) {
           viewYear = y;
           viewMonth = m;
-          confirmFreezeDate = null;
           try {
             const res = await API.getStreakCalendar(viewYear, viewMonth);
             calData = res.calendar;
@@ -5120,14 +5150,14 @@
           <div class="field">
             <label class="field-label">Фотография</label>
             <label class="photo-upload-box">
-              <div class="photo-upload-preview" id="place-photo-preview">
+              <div class="photo-upload-preview is-wide" id="place-photo-preview">
                 ${uploadedImageUrl ? `<img src="${esc(uploadedImageUrl)}" alt="Превью" />` : ICONS.camera}
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div style="font-weight: 700; font-size: 13.5px;" id="place-upload-label">
                   ${uploadedImageUrl ? "Заменить фото" : "Загрузить и кадрировать фото"}
                 </div>
-                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 15 МБ · обрезка и поворот</div>
+                <div style="font-size: 12px; color: var(--text-secondary);">Формат 16:10 · JPG или PNG до 15 МБ</div>
               </div>
               <input type="file" id="place-file-input" accept="image/*" class="hidden" />
             </label>
@@ -5335,7 +5365,7 @@
           }
           const reader = new FileReader();
           reader.onload = () => {
-            openImageCropper(String(reader.result), "landscape", async (croppedDataUrl) => {
+            openImageCropper(String(reader.result), "places", async (croppedDataUrl) => {
               uploadLabel.textContent = "Загружаем фото...";
               try {
                 const res = await API.uploadPlaceImage(croppedDataUrl);
@@ -5355,7 +5385,7 @@
 
         recropBtn.addEventListener("click", () => {
           if (!uploadedImageUrl || !uploadedImageUrl.startsWith("/uploads/")) return;
-          openImageCropper(uploadedImageUrl, "landscape", async (croppedDataUrl) => {
+          openImageCropper(uploadedImageUrl, "places", async (croppedDataUrl) => {
             const res = await API.uploadPlaceImage(croppedDataUrl);
             uploadedImageUrl = res.image_url;
             preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;
@@ -5730,15 +5760,39 @@
           <div style="margin-top: 14px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
             <span class="chart-score-pill me">Твоя средняя оценка: ${cw.my_avg.toFixed(1)} / 5</span>
           </div>
-          <button type="button" class="btn btn-soft btn-sm" style="margin-top: 14px;" id="btn-edit-my-checkin">
-            ${ICONS.edit}
-            <span>Изменить мои ответы</span>
-          </button>
+          ${
+            data.is_open
+              ? `<button type="button" class="btn btn-soft btn-sm" style="margin-top: 14px;" id="btn-edit-my-checkin">
+                   ${ICONS.edit}
+                   <span>Изменить мои ответы</span>
+                 </button>`
+              : ""
+          }
         </div>
 
         <div class="card list-card" style="padding: 8px 16px;">
           <div class="category-label" style="margin: 8px 0 4px;">Твои ответы (${esc(cw.week_label)})</div>
           ${myRowsHtml}
+        </div>
+      `;
+    }
+
+    // Mode B2: Weekday (Mon–Fri) — Check-in is locked until Saturday & Sunday!
+    if (!data.is_open) {
+      return `
+        <div class="card empty-state" style="padding: 28px 20px;">
+          <div class="empty-state-icon">${ICONS.calendar}</div>
+          <h3 class="empty-state-title">Опрос откроется в выходные</h3>
+          <p class="empty-state-desc">
+            Еженедельный чек-ин за неделю <strong>${esc(cw.week_label)}</strong> открывается по субботам и воскресеньям, чтобы подвести итоги недели вдвоём.
+          </p>
+          <p class="empty-state-desc" style="margin-top: 8px; font-weight: 700; color: var(--accent-strong);">
+            Откроется ${esc(data.next_open_label || "в субботу")} · бот напомнит в субботу в 08:00
+          </p>
+          <button type="button" class="btn btn-primary btn-block" style="margin-top: 16px;" id="btn-go-checkin-charts">
+            ${ICONS.chartLine}
+            <span>Смотреть графики и прошлые недели</span>
+          </button>
         </div>
       `;
     }
@@ -6338,7 +6392,7 @@
 
     return `
       <button type="button" class="wish-card ${done ? "gifted" : ""}" data-open-wish="${w.id}">
-        <div class="wish-media">
+        <div class="wish-media ${w.category === "watch" ? "is-poster" : ""}">
           ${
             w.image_url
               ? `<img class="wish-photo" src="${esc(w.image_url)}" alt="${esc(w.title)}" loading="lazy" decoding="async"
@@ -6605,7 +6659,7 @@
           <button type="button" class="sheet-close-btn" data-close-sheet>${ICONS.close}</button>
         </div>
 
-        <div class="detail-cover">
+        <div class="detail-cover ${wish.category === "watch" ? "is-poster" : "is-square"}">
           ${
             wish.image_url
               ? `<img class="photo" src="${esc(wish.image_url)}" alt="${esc(wish.title)}"
@@ -6833,14 +6887,14 @@
           <div class="field">
             <label class="field-label">${esc(meta.photoFieldLabel)}</label>
             <label class="photo-upload-box">
-              <div class="photo-upload-preview" id="wish-photo-preview">
+              <div class="photo-upload-preview ${activeCat === "watch" ? "is-poster" : ""}" id="wish-photo-preview">
                 ${uploadedImageUrl ? `<img src="${esc(uploadedImageUrl)}" alt="Превью" />` : ICONS.camera}
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div style="font-weight: 700; font-size: 13.5px;" id="wish-upload-label">
                   ${uploadedImageUrl ? "Заменить фото" : "Загрузить и кадрировать фото"}
                 </div>
-                <div style="font-size: 12px; color: var(--text-secondary);">JPG или PNG до 15 МБ · обрезка и поворот</div>
+                <div style="font-size: 12px; color: var(--text-secondary);">Формат ${activeCat === "watch" ? "3:4 (постер)" : "1:1 (квадрат)"} · JPG/PNG до 15 МБ</div>
               </div>
               <input type="file" id="wish-file-input" accept="image/*" class="hidden" />
             </label>
@@ -6926,8 +6980,8 @@
           }
           const reader = new FileReader();
           reader.onload = () => {
-            const defaultRatio = activeCat === "watch" ? "poster" : "square";
-            openImageCropper(String(reader.result), defaultRatio, async (croppedDataUrl) => {
+            const presetKey = activeCat === "watch" ? "watch" : activeCat === "dreams" ? "dreams" : "gifts";
+            openImageCropper(String(reader.result), presetKey, async (croppedDataUrl) => {
               uploadLabel.textContent = "Загружаем фото...";
               try {
                 const res = await API.uploadWishImage(croppedDataUrl);
@@ -6950,8 +7004,8 @@
         if (recropBtn) {
           recropBtn.addEventListener("click", () => {
             if (!uploadedImageUrl || !uploadedImageUrl.startsWith("/uploads/")) return;
-            const defaultRatio = activeCat === "watch" ? "poster" : "square";
-            openImageCropper(uploadedImageUrl, defaultRatio, async (croppedDataUrl) => {
+            const presetKey = activeCat === "watch" ? "watch" : activeCat === "dreams" ? "dreams" : "gifts";
+            openImageCropper(uploadedImageUrl, presetKey, async (croppedDataUrl) => {
               const res = await API.uploadWishImage(croppedDataUrl);
               uploadedImageUrl = res.image_url;
               preview.innerHTML = `<img src="${esc(uploadedImageUrl)}" alt="Превью" />`;

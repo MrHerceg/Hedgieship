@@ -113,13 +113,15 @@
     overlayEl.innerHTML = `
       <div class="m3-backdrop-art" aria-hidden="true"></div>
       <div class="m3-shell">
-        <div class="m3-header-nav">
-          <button type="button" class="m3-nav-pill" id="m3-close-loading" aria-label="Выйти">
-            ${icons.chevronLeft}
-            <span>Назад</span>
-          </button>
-          <span class="m3-loading-title">Угощения</span>
-          <span class="m3-nav-spacer"></span>
+        <div class="m3-header-zone">
+          <div class="m3-top-ribbon-slot"></div>
+          <div class="m3-title-bar">
+            <button type="button" class="m3-nav-circle" id="m3-close-loading" aria-label="Выйти">
+              ${icons.chevronLeft}
+            </button>
+            <span class="m3-loading-title">Угощения</span>
+            <span class="m3-nav-spacer"></span>
+          </div>
         </div>
         <div class="m3-loading-box">
           <div class="m3-loading-spinner"></div>
@@ -910,7 +912,10 @@
     // =========================================================================
     function renderFullShell() {
       const g = gameData;
-      const cyclePrefix = g.cycle > 1 ? `КРУГ ${g.cycle} · ` : "";
+      const lvlRibbonText =
+        g.cycle > 1
+          ? `КРУГ ${g.cycle} · ${cfg.level}/${g.total_levels}`
+          : `УРОВЕНЬ ${cfg.level} / ${g.total_levels}`;
       const chapterPct = Math.min(100, Math.max(4, Math.round((cfg.level / Math.max(1, g.total_levels)) * 100)));
       const capReached = g.rewarded_today >= g.rewarded_cap;
       const duetShort = g.duet_done
@@ -926,26 +931,27 @@
       overlayEl.innerHTML = `
         <div class="m3-backdrop-art" aria-hidden="true"></div>
         <div class="m3-shell">
-          <!-- Top Storybook Ribbon Header -->
+          <!-- Symmetric Storybook Header (Ribbon aligns cleanly between Telegram Fullscreen pills) -->
           <div class="m3-header-zone">
-            <div class="m3-header-nav">
-              <button type="button" class="m3-nav-pill" id="m3-close-btn" aria-label="Вернуться">
-                ${icons.chevronLeft}
-                <span>Назад</span>
-              </button>
+            <div class="m3-top-ribbon-slot">
               <div class="m3-ribbon">
                 <span class="m3-ribbon-medal" aria-hidden="true">${icons.starFilled}</span>
                 <div class="m3-ribbon-body">
-                  <span class="m3-ribbon-lvl">${esc(cyclePrefix)}УРОВЕНЬ ${cfg.level} / ${g.total_levels}</span>
+                  <span class="m3-ribbon-lvl">${esc(lvlRibbonText)}</span>
                   <span class="m3-ribbon-track"><span class="m3-ribbon-fill" style="width: ${chapterPct}%;"></span></span>
                 </div>
               </div>
+            </div>
+
+            <div class="m3-title-bar">
+              <button type="button" class="m3-nav-circle is-back" id="m3-close-btn" aria-label="Вернуться">
+                ${icons.chevronLeft}
+              </button>
+              <h2 class="m3-chapter-heading">${esc(cfg.chapter)}</h2>
               <button type="button" class="m3-nav-circle" id="m3-rules-top-btn" aria-label="Правила и опыт">
                 ${icons.info}
               </button>
             </div>
-
-            <h2 class="m3-chapter-heading">${esc(cfg.chapter)}</h2>
 
             <button type="button" class="m3-status-strip" id="m3-status-strip-btn" aria-label="Подробнее об опыте">
               <span class="m3-strip-pill ${capReached ? "done" : ""}">

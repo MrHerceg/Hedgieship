@@ -124,7 +124,6 @@
       const qs = year && month ? `?year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}` : "";
       return request("GET", `/pet/streak-calendar${qs}`);
     },
-    freezeStreakDay: (freezeDate) => request("POST", "/pet/freeze", { freeze_date: freezeDate }),
     tapPet: (count) => request("POST", "/pet/tap", { count }),
     updatePet: (payload) => request("PATCH", "/pet", payload),
 

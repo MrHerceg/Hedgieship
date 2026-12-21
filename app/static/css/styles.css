@@ -1929,12 +1929,16 @@ body.tg-fullscreen .app-header.hidden + .main-content {
 .wish-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 0.94;
+  aspect-ratio: 1 / 1;
   background: var(--surface-stage);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+.wish-media.is-poster {
+  aspect-ratio: 3 / 4;
 }
 
 .wish-media img.wish-photo {
@@ -2608,6 +2612,18 @@ input[type="time"].field-input {
   flex-shrink: 0;
 }
 
+.photo-upload-preview.is-wide {
+  width: 76px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.photo-upload-preview.is-poster {
+  width: 48px;
+  height: 64px;
+  border-radius: 12px;
+}
+
 .photo-upload-preview img {
   width: 100%;
   height: 100%;
@@ -2692,23 +2708,33 @@ input[type="time"].field-input {
   color: var(--accent-strong);
 }
 
-/* Wish Detail Cover */
+/* Wish Detail Cover (matches exact card aspect ratio — 1:1 square or 3:4 poster) */
 .detail-cover {
   width: 100%;
-  max-height: 240px;
   border-radius: 20px;
   background: var(--surface-stage);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 14px;
+  margin: 0 auto 14px;
+}
+
+.detail-cover.is-square {
+  aspect-ratio: 1 / 1;
+  max-width: 316px;
+}
+
+.detail-cover.is-poster {
+  aspect-ratio: 3 / 4;
+  max-width: 244px;
 }
 
 .detail-cover img.photo {
   width: 100%;
-  height: 240px;
+  height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .detail-cover img.placeholder {
@@ -3174,9 +3200,86 @@ input[type="time"].field-input {
   flex-wrap: wrap;
 }
 
+.crop-format-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+
+.crop-live-previews {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 20px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.crop-preview-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.crop-mini-card {
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: 0 3px 8px rgba(80, 50, 70, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.crop-mini-detail {
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: 0 3px 8px rgba(80, 50, 70, 0.08);
+}
+
+.crop-mini-canvas {
+  display: block;
+  border-radius: 7px;
+  background: var(--surface-tint);
+}
+
+.crop-mini-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 1px 2px 2px;
+}
+
+.crop-mini-lines span {
+  display: block;
+  height: 4px;
+  width: 82%;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.crop-mini-lines span.short {
+  width: 52%;
+  background: var(--accent-soft);
+}
+
+.crop-preview-cap {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
 .crop-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-secondary);
   text-align: center;
 }
@@ -6011,7 +6114,7 @@ body.game-open {
   max-width: 440px;
   min-height: 100%;
   min-height: 100dvh;
-  padding: calc(8px + var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px))
+  padding: calc(10px + var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px))
     14px calc(14px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -6019,55 +6122,72 @@ body.game-open {
   gap: 10px;
 }
 
-/* --- Centered Storybook Ribbon Header --- */
+/* Fullscreen Telegram Mobile: Center the golden level ribbon right between native 'Закрыть' & '•••' pills! */
+body.tg-fullscreen .m3-shell {
+  padding-top: var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px));
+}
+
+/* --- Symmetric Storybook Ribbon Header --- */
 .m3-header-zone {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  width: 100%;
 }
 
-.m3-header-nav {
+.m3-top-ribbon-slot {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+}
+
+body.tg-fullscreen .m3-top-ribbon-slot {
+  height: var(--tg-content-safe-area-inset-top, 44px);
+  min-height: 36px;
+}
+
+body.tg-fullscreen .m3-ribbon {
+  max-width: calc(100% - 196px);
+  padding: 4px 11px 4px 5px;
+  gap: 6px;
+}
+
+body.tg-fullscreen .m3-ribbon-medal {
+  width: 22px;
+  height: 22px;
+}
+
+body.tg-fullscreen .m3-ribbon-medal svg {
+  width: 12px;
+  height: 12px;
+}
+
+body.tg-fullscreen .m3-ribbon-lvl {
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+
+body.tg-fullscreen .m3-ribbon-track {
+  min-width: 72px;
+  height: 4px;
+}
+
+.m3-title-bar {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
   gap: 8px;
 }
 
-.m3-nav-pill {
-  height: 34px;
-  padding: 0 11px 0 8px;
-  border-radius: 999px;
-  border: 1.5px solid var(--border);
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--text-primary);
-  font-size: 12.5px;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  box-shadow: 0 4px 12px rgba(80, 50, 70, 0.07);
-  flex-shrink: 0;
-  transition: transform 0.14s ease;
-}
-
-.m3-nav-pill svg {
-  width: 15px;
-  height: 15px;
-}
-
-.m3-nav-pill:active,
-.m3-nav-circle:active {
-  transform: scale(0.92);
-}
-
 .m3-nav-circle {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   border: 1.5px solid var(--border);
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   color: var(--accent-strong);
   display: inline-flex;
   align-items: center;
@@ -6077,21 +6197,30 @@ body.game-open {
   transition: transform 0.14s ease;
 }
 
+.m3-nav-circle.is-back {
+  color: var(--text-primary);
+}
+
+.m3-nav-circle:active {
+  transform: scale(0.92);
+}
+
 .m3-nav-circle svg {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
 }
 
 .m3-nav-spacer {
-  width: 34px;
+  width: 36px;
   flex-shrink: 0;
 }
 
 .m3-loading-title {
   font-family: "Nunito", sans-serif;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 900;
   color: var(--text-primary);
+  text-align: center;
 }
 
 .m3-ribbon {
