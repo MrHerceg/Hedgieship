@@ -21,7 +21,11 @@ from app.config import settings
 from app.database import get_db
 from app.models import Couple, User, WishlistItem
 from app.services.couple_service import get_space_members
-from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.notifier import (
+    format_space_notification,
+    send_tracked_item_notification,
+    sync_notification_item_removed,
+)
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
 router = APIRouter(prefix="/wishlist", tags=["wishlist"])
@@ -261,10 +265,16 @@ async def create_wishlist_item(
             prio_part = " ⭐" if item.priority == "high" else ""
             body_msg = f"🌟 {current_user.display_name} добавил(а) мечту: «{item.title}»{prio_part}"
         background_tasks.add_task(
-            send_telegram_message,
+            send_tracked_item_notification,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
             partner.telegram_id,
+            "wishlist",
+            item.id,
             format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
+            couple.name,
+            couple.space_type,
         )
 
     return {"item": serialized}
@@ -274,6 +284,7 @@ async def create_wishlist_item(
 async def update_wishlist_item(
     item_id: int,
     body: UpdateWishlistRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -293,6 +304,7 @@ async def update_wishlist_item(
 
     category = _normalize_category(item.category)
     completed_val = body.is_completed if body.is_completed is not None else body.is_gifted
+    was_completed = bool(item.is_gifted)
 
     # For gifts & dreams: partner can toggle completion (gifted/fulfilled), owner edits details.
     # For shared watch list: either partner can edit or mark watched.
@@ -301,6 +313,8 @@ async def update_wishlist_item(
             item.is_gifted = completed_val
             await db.commit()
             await db.refresh(item)
+            if item.is_gifted and not was_completed:
+                background_tasks.add_task(sync_notification_item_removed, couple.id, "wishlist", [item.id])
             return {"item": _serialize_wish(item, current_user, couple, members_map)}
         raise HTTPException(status_code=403, detail="Редактировать можно только свои записи")
 
@@ -335,6 +349,8 @@ async def update_wishlist_item(
 
     await db.commit()
     await db.refresh(item)
+    if item.is_gifted and not was_completed:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "wishlist", [item.id])
     return {"item": _serialize_wish(item, current_user, couple, members_map)}
 
 
@@ -372,6 +388,7 @@ async def reserve_wishlist_item(
 @router.delete("/{item_id}")
 async def delete_wishlist_item(
     item_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -389,6 +406,8 @@ async def delete_wishlist_item(
     if item.owner_user_id != current_user.id and category != "watch":
         raise HTTPException(status_code=403, detail="Удалить можно только свою запись")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "wishlist", [deleted_id])
     return {"ok": True}

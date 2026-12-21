@@ -14,7 +14,11 @@ from app.auth import get_current_user
 from app.database import get_db
 from app.models import CravingItem, ShoppingItem, TodoItem, User
 from app.services.couple_service import get_space_members
-from app.services.notifier import notify_partner_list_addition
+from app.services.notifier import (
+    notify_partner_list_addition,
+    sync_notification_item_removed,
+    sync_notification_item_updated,
+)
 from app.services.quests_logic import (
     evaluate_quests_state,
     record_craving_fulfilled_event,
@@ -210,6 +214,7 @@ async def add_shopping_item(
             item_line,
             couple.name,
             couple.space_type,
+            item.id,
         )
 
     return {
@@ -229,6 +234,7 @@ async def add_shopping_item(
 async def update_shopping_item(
     item_id: int,
     body: UpdateShoppingRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -244,10 +250,17 @@ async def update_shopping_item(
         raise HTTPException(status_code=404, detail="Элемент не найден")
 
     was_bought = bool(item.is_bought)
+    text_changed = False
     if body.title is not None and body.title.strip():
-        item.title = body.title.strip()[:160]
+        new_title = body.title.strip()[:160]
+        if new_title != item.title:
+            item.title = new_title
+            text_changed = True
     if body.category is not None and body.category.strip():
-        item.category = body.category.strip()[:48]
+        new_cat = body.category.strip()[:48]
+        if new_cat != item.category:
+            item.category = new_cat
+            text_changed = True
     if body.is_bought is not None:
         item.is_bought = body.is_bought
         if body.is_bought and not was_bought:
@@ -258,6 +271,16 @@ async def update_shopping_item(
 
     await db.commit()
     await db.refresh(item)
+    if item.is_bought and not was_bought:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "shopping", [item.id])
+    elif text_changed and not item.is_bought:
+        background_tasks.add_task(
+            sync_notification_item_updated,
+            couple.id,
+            "shopping",
+            item.id,
+            f"{item.title} ({item.category})",
+        )
     quests_summary = None
     if body.is_bought and not was_bought:
         quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
@@ -276,6 +299,7 @@ async def update_shopping_item(
 @router.delete("/shopping/{item_id}")
 async def delete_shopping_item(
     item_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -290,26 +314,37 @@ async def delete_shopping_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Элемент не найден")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "shopping", [deleted_id])
     return {"ok": True}
 
 
 @router.post("/shopping/clear-bought")
 async def clear_bought_shopping(
+    background_tasks: BackgroundTasks,
     list_type: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    sel = select(ShoppingItem.id).where(
+        ShoppingItem.couple_id == couple.id,
+        ShoppingItem.is_bought.is_(True),
+    )
     stmt = delete(ShoppingItem).where(
         ShoppingItem.couple_id == couple.id,
         ShoppingItem.is_bought.is_(True),
     )
     if list_type in {"groceries", "other"}:
+        sel = sel.where(ShoppingItem.list_type == list_type)
         stmt = stmt.where(ShoppingItem.list_type == list_type)
+    cleared_ids = [r[0] for r in (await db.execute(sel)).all()]
     await db.execute(stmt)
     await db.commit()
+    if cleared_ids:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "shopping", cleared_ids)
     return {"ok": True}
 
 
@@ -352,6 +387,7 @@ async def add_todo_item(
             item_line,
             couple.name,
             couple.space_type,
+            item.id,
         )
 
     return {
@@ -370,6 +406,7 @@ async def add_todo_item(
 async def update_todo_item(
     item_id: int,
     body: UpdateTodoRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -385,8 +422,12 @@ async def update_todo_item(
         raise HTTPException(status_code=404, detail="Задача не найдена")
 
     was_done = bool(item.is_done)
+    text_changed = False
     if body.title is not None and body.title.strip():
-        item.title = body.title.strip()[:200]
+        new_title = body.title.strip()[:200]
+        if new_title != item.title:
+            item.title = new_title
+            text_changed = True
     if body.is_done is not None:
         item.is_done = body.is_done
         if body.is_done and not was_done:
@@ -399,13 +440,20 @@ async def update_todo_item(
         if body.assigned_to_user_id in member_ids:
             item.assigned_to_user_id = body.assigned_to_user_id
     if body.priority in {"normal", "high"}:
-        item.priority = body.priority
+        if body.priority != item.priority:
+            item.priority = body.priority
+            text_changed = True
     if body.tags is not None:
         cleaned_tags = await register_space_tags(db, couple.id, "todos", body.tags)
         item.tags_json = dump_tags_json(cleaned_tags)
 
     await db.commit()
     await db.refresh(item)
+    if item.is_done and not was_done:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "todos", [item.id])
+    elif text_changed and not item.is_done:
+        updated_line = f"{item.title} [Важное]" if item.priority == "high" else item.title
+        background_tasks.add_task(sync_notification_item_updated, couple.id, "todos", item.id, updated_line)
     quests_summary = None
     if body.is_done and not was_done:
         quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
@@ -424,6 +472,7 @@ async def update_todo_item(
 @router.delete("/todos/{item_id}")
 async def delete_todo_item(
     item_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -438,8 +487,10 @@ async def delete_todo_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Задача не найдена")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "todos", [deleted_id])
     return {"ok": True}
 
 
@@ -476,6 +527,7 @@ async def add_craving_item(
             item.title,
             couple.name,
             couple.space_type,
+            item.id,
         )
 
     return {
@@ -494,6 +546,7 @@ async def add_craving_item(
 async def update_craving_item(
     item_id: int,
     body: UpdateCravingRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -509,8 +562,12 @@ async def update_craving_item(
         raise HTTPException(status_code=404, detail="Желание не найдено")
 
     was_fulfilled = bool(item.is_fulfilled)
+    text_changed = False
     if body.title is not None and body.title.strip():
-        item.title = body.title.strip()[:200]
+        new_title = body.title.strip()[:200]
+        if new_title != item.title:
+            item.title = new_title
+            text_changed = True
     if body.is_fulfilled is not None:
         item.is_fulfilled = body.is_fulfilled
         item.fulfilled_by_user_id = current_user.id if body.is_fulfilled else None
@@ -522,6 +579,10 @@ async def update_craving_item(
 
     await db.commit()
     await db.refresh(item)
+    if item.is_fulfilled and not was_fulfilled:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "cravings", [item.id])
+    elif text_changed and not item.is_fulfilled:
+        background_tasks.add_task(sync_notification_item_updated, couple.id, "cravings", item.id, item.title)
     quests_summary = None
     if body.is_fulfilled and not was_fulfilled:
         quests_summary = (await evaluate_quests_state(db, couple, current_user))["summary"]
@@ -539,6 +600,7 @@ async def update_craving_item(
 @router.delete("/cravings/{item_id}")
 async def delete_craving_item(
     item_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -553,17 +615,31 @@ async def delete_craving_item(
     if item is None:
         raise HTTPException(status_code=404, detail="Желание не найдено")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "cravings", [deleted_id])
     return {"ok": True}
 
 
 @router.post("/cravings/clear-fulfilled")
 async def clear_fulfilled_cravings(
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
+    cleared_ids = [
+        r[0]
+        for r in (
+            await db.execute(
+                select(CravingItem.id).where(
+                    CravingItem.couple_id == couple.id,
+                    CravingItem.is_fulfilled.is_(True),
+                )
+            )
+        ).all()
+    ]
     await db.execute(
         delete(CravingItem).where(
             CravingItem.couple_id == couple.id,
@@ -571,5 +647,7 @@ async def clear_fulfilled_cravings(
         )
     )
     await db.commit()
+    if cleared_ids:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "cravings", cleared_ids)
     return {"ok": True}
 

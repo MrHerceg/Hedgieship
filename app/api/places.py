@@ -24,7 +24,13 @@ from app.config import settings
 from app.database import get_db
 from app.models import Couple, PlaceItem, User
 from app.services.couple_service import get_space_members
-from app.services.notifier import format_space_notification, send_telegram_message, space_actor_role
+from app.services.notifier import (
+    format_space_notification,
+    send_telegram_message,
+    send_tracked_item_notification,
+    space_actor_role,
+    sync_notification_item_removed,
+)
 from app.services.place_reminders import (
     format_place_date_ru,
     is_surprise_hidden_for,
@@ -469,10 +475,16 @@ async def create_place(
             body_msg = f"{icon} {current_user.display_name} добавил(а) {noun}: «{item.title}»{loc}{when}"
 
         background_tasks.add_task(
-            send_telegram_message,
+            send_tracked_item_notification,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
             partner.telegram_id,
+            "places",
+            item.id,
             format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
+            couple.name,
+            couple.space_type,
         )
 
     return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}
@@ -593,14 +605,21 @@ async def update_place(
         loc_part = f"\n📍 {item.location}" if item.location else ""
         body_msg = f"🎉 {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
         background_tasks.add_task(
-            send_telegram_message,
+            send_tracked_item_notification,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
             partner.telegram_id,
+            "places",
+            item.id,
             format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
+            couple.name,
+            couple.space_type,
         )
 
     quests_summary = None
     if body.is_visited and not was_visited:
+        background_tasks.add_task(sync_notification_item_removed, couple.id, "places", [item.id])
         quests_summary = (await evaluate_quests_state(db, couple, current_user, members=members))["summary"]
 
     return {
@@ -639,10 +658,16 @@ async def reveal_surprise_place(
         loc_part = f"\n📍 {item.location}" if item.location else ""
         body_msg = f"🎉 {current_user.display_name} раскрыл(а) сюрприз: «{item.title}»!{loc_part}"
         background_tasks.add_task(
-            send_telegram_message,
+            send_tracked_item_notification,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
             partner.telegram_id,
+            "places",
+            item.id,
             format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
+            couple.name,
+            couple.space_type,
         )
 
     return {"item": _strip_sort(serialize_place(item, couple, current_user, users_by_id))}
@@ -651,6 +676,7 @@ async def reveal_surprise_place(
 @router.delete("/{item_id}")
 async def delete_place(
     item_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -664,8 +690,10 @@ async def delete_place(
     if is_surprise_hidden_for(item, current_user.id):
         raise HTTPException(status_code=403, detail="Нельзя удалить скрытый сюрприз до его открытия")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "places", [deleted_id])
     return {"ok": True}
 
 

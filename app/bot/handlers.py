@@ -31,6 +31,7 @@ from app.services.couple_service import (
     join_couple_by_code,
     space_type_label,
 )
+from app.services.notifier import forget_tracked_notification_message
 from app.services.pet_logic import serialize_pet_state
 
 logger = logging.getLogger("hedgieship.bot")
@@ -252,6 +253,8 @@ async def cb_close_notification(callback: CallbackQuery) -> None:
     """Dismiss a bot notification message when the user taps the Close button."""
     await callback.answer()
     if callback.message:
+        chat_id = callback.message.chat.id
+        msg_id = callback.message.message_id
         try:
             await callback.message.delete()
         except Exception:
@@ -259,6 +262,7 @@ async def cb_close_notification(callback: CallbackQuery) -> None:
                 await callback.message.edit_reply_markup(reply_markup=None)
             except Exception:
                 pass
+        await forget_tracked_notification_message(chat_id, msg_id)
 
 
 @bot_router.callback_query(F.data.startswith("pair:create"))

@@ -16,7 +16,11 @@ from app.config import settings
 from app.database import get_db
 from app.models import ImportantDate, User
 from app.services.couple_service import get_space_members
-from app.services.notifier import format_space_notification, send_telegram_message
+from app.services.notifier import (
+    format_space_notification,
+    send_tracked_item_notification,
+    sync_notification_item_removed,
+)
 from app.services.pet_logic import format_date_ru
 from app.services.tag_service import dump_tags_json, parse_tags_json, register_space_tags
 
@@ -114,10 +118,16 @@ async def create_date(
         recur_str = "ежегодно" if item.is_recurring else "разово"
         body_msg = f"📅 {current_user.display_name} добавил(а) дату: «{item.title}» ({date_str}, {recur_str})"
         background_tasks.add_task(
-            send_telegram_message,
+            send_tracked_item_notification,
+            couple.id,
+            current_user.id,
+            current_user.display_name,
             partner.telegram_id,
+            "dates",
+            item.id,
             format_space_notification(couple.name, couple.space_type, body_msg),
-            couple_id=couple.id,
+            couple.name,
+            couple.space_type,
         )
 
     return {"date": data}
@@ -165,6 +175,7 @@ async def update_date(
 @router.delete("/{date_id}")
 async def delete_date(
     date_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -179,7 +190,9 @@ async def delete_date(
     if item is None:
         raise HTTPException(status_code=404, detail="Дата не найдена")
 
+    deleted_id = item.id
     await db.delete(item)
     await db.commit()
+    background_tasks.add_task(sync_notification_item_removed, couple.id, "dates", [deleted_id])
     return {"ok": True}
 
