@@ -126,6 +126,27 @@
     },
     tapPet: (count) => request("POST", "/pet/tap", { count }),
     updatePet: (payload) => request("PATCH", "/pet", payload),
+    getPetWardrobe: () => request("GET", "/pet/wardrobe"),
+    updatePetWardrobe: (payload) => request("PATCH", "/pet/wardrobe", payload),
+    interactWithPet: (actionType, message) =>
+      request("POST", "/pet/interact", { action_type: actionType, message: message || null }),
+
+    getCoupons: () => request("GET", "/coupons"),
+    createCoupon: (payload) => request("POST", "/coupons", payload),
+    useCoupon: (id) => request("POST", `/coupons/${id}/use`),
+    deleteCoupon: (id) => request("DELETE", `/coupons/${id}`),
+
+    getLetters: () => request("GET", "/letters"),
+    createLetter: (payload) => request("POST", "/letters", payload),
+    openLetter: (id) => request("POST", `/letters/${id}/open`),
+    deleteLetter: (id) => request("DELETE", `/letters/${id}`),
+
+    getPiggyBanks: () => request("GET", "/piggy"),
+    createPiggyBank: (payload) => request("POST", "/piggy", payload),
+    contributePiggyBank: (id, payload) => request("POST", `/piggy/${id}/contribute`, payload),
+    smashPiggyBank: (id) => request("POST", `/piggy/${id}/smash`),
+    updatePiggyBank: (id, payload) => request("PATCH", `/piggy/${id}`, payload),
+    deletePiggyBank: (id) => request("DELETE", `/piggy/${id}`),
 
     setMood: (mood, note) => request("POST", "/mood", { mood, note }),
 

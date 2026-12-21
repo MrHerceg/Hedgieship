@@ -273,5 +273,40 @@ window.HedgeIcons = {
       <circle cx="12" cy="9.5" r="5.5"/>
       <path d="M9 14.2 7.5 21l4.5-2.2L16.5 21 15 14.2"/>
     </svg>`,
+  mail: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="5.5" width="18" height="13" rx="2.8"/>
+      <path d="m4.2 7 7.8 5.6L19.8 7"/>
+    </svg>`,
+  ticket: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 1 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 1 0 0-4V7.5Z"/>
+      <path d="M12 10.5c-.6-.7-1.9-.7-2.4.1-.5.8 0 2 2.4 3.4 2.4-1.4 2.9-2.6 2.4-3.4-.5-.8-1.8-.8-2.4-.1Z" fill="currentColor" stroke="none"/>
+    </svg>`,
+  piggyBank: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M18.5 11.5c0-3.3-3-5.8-6.8-5.8-3.2 0-5.8 1.7-6.5 4.2L3.5 10.8v2.8l1.8.8c.6 1.6 1.8 2.8 3.3 3.4V20h2.3v-1.6h2.8V20h2.3v-2c1.5-.9 2.5-2.5 2.5-4.2H20v-2.3h-1.5Z"/>
+      <path d="M10 8.5h3.5"/>
+      <circle cx="7.8" cy="11.5" r="0.8" fill="currentColor" stroke="none"/>
+    </svg>`,
+  hanger: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 7a2 2 0 1 0-2-2"/>
+      <path d="M12 7v2.2L3.8 15.6A1.5 1.5 0 0 0 4.7 18h14.6a1.5 1.5 0 0 0 .9-2.4L12 9.2Z"/>
+    </svg>`,
+  moon: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"/>
+    </svg>`,
+  handHeart: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 11.5c-.6-.7-1.9-.7-2.4.1-.5.8 0 2 2.4 3.4 2.4-1.4 2.9-2.6 2.4-3.4-.5-.8-1.8-.8-2.4-.1Z" fill="currentColor" stroke="none"/>
+      <path d="M4 14.5h3.5l2.5 2h4.5a2 2 0 0 1 0 4H9.2L4 18.2v-3.7Z"/>
+    </svg>`,
+  party: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 20 9.5 6.5 17.5 14.5 4 20Z"/>
+      <path d="m14 5 1 2M19 8l-2 1M17 4l-1.5 1.5M19.5 13l1.5.5"/>
+    </svg>`,
 };
 

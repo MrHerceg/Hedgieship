@@ -116,6 +116,7 @@
     checkinBrief: null,
     questsSummary: null,
     match3Summary: null,
+    extrasSummary: null,
     tagsMap: {},
     botUsername: "Hedgieship_bot",
 
@@ -218,6 +219,7 @@
     brandMark: document.getElementById("brand-mark-slot"),
     brandHomeBtn: document.getElementById("brand-home-btn"),
     headerAvatars: document.getElementById("header-couple-avatars"),
+    headerMailboxBtn: document.getElementById("header-mailbox-btn"),
     headerSettingsBtn: document.getElementById("header-settings-btn"),
     main: document.getElementById("main-content"),
     bottomNav: document.getElementById("bottom-nav"),
@@ -402,6 +404,7 @@
       checkin_brief: data.checkin_brief || null,
       quests_summary: data.quests_summary || null,
       match3_summary: data.match3_summary || null,
+      extras_summary: data.extras_summary || null,
     });
   }
 
@@ -415,6 +418,7 @@
     state.checkinsData = null;
     state.questsSummary = null;
     state.match3Summary = null;
+    state.extrasSummary = null;
     state.tagsMap = {};
     state.renderedTabKey = null;
     state.dataSig = { us: "", home: "", places: "", checkins: "", wishlist: "", dates: "" };
@@ -605,6 +609,7 @@
     state.checkinBrief = data.checkin_brief || null;
     state.questsSummary = data.quests_summary || null;
     state.match3Summary = data.match3_summary || null;
+    state.extrasSummary = data.extras_summary || null;
     if (data.tags_map) state.tagsMap = data.tags_map;
     if (data.bot_username) state.botUsername = data.bot_username;
     state.dataSig.us = computeUsDataSig(data);
@@ -1524,6 +1529,15 @@
       if (state.couple) openSettingsSheet();
     });
 
+    if (els.headerMailboxBtn) {
+      els.headerMailboxBtn.addEventListener("click", () => {
+        if (state.couple && state.couple.space_type !== "friend") {
+          haptic("select");
+          openMailbox();
+        }
+      });
+    }
+
     document.querySelectorAll(".bottom-nav .nav-item").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tab = btn.getAttribute("data-tab");
@@ -1544,11 +1558,16 @@
     const count = state.spaces ? state.spaces.length : 1;
     const me = state.couple.me;
     const partner = state.couple.partner;
+    const isFriend = state.couple.space_type === "friend";
+    const readyLetters = Number((state.extrasSummary && state.extrasSummary.letters_ready) || 0);
+    const sealedLetters = Number((state.extrasSummary && state.extrasSummary.letters_sealed) || 0);
     const nextHeaderSig = [
       state.couple.id,
       state.couple.name,
       state.couple.space_type,
       count,
+      readyLetters,
+      sealedLetters,
       me ? `${me.avatar_url || ""}:${me.initials || ""}` : "",
       partner ? `${partner.avatar_url || ""}:${partner.initials || ""}` : "",
     ].join("|");
@@ -1570,10 +1589,23 @@
           <span class="header-space-chevron">${ICONS.chevronDown}</span>
         </span>`;
 
+      if (els.headerMailboxBtn) {
+        els.headerMailboxBtn.classList.toggle("hidden", isFriend);
+        els.headerMailboxBtn.classList.toggle("has-ready-mail", !isFriend && readyLetters > 0);
+        els.headerMailboxBtn.innerHTML = `
+          ${ICONS.mail}
+          ${
+            readyLetters > 0
+              ? `<span class="header-mail-badge">${readyLetters}</span>`
+              : sealedLetters > 0
+                ? `<span class="header-mail-dot"></span>`
+                : ""
+          }`;
+      }
+
       // Adapt bottom-nav "Дом" -> "Дела" when active space is a friend space
       const homeNavBtn = document.querySelector('.bottom-nav .nav-item[data-tab="home"]');
       if (homeNavBtn) {
-        const isFriend = state.couple.space_type === "friend";
         const iconEl = homeNavBtn.querySelector(".nav-icon");
         const lblEl = homeNavBtn.querySelector(".nav-label");
         if (iconEl) iconEl.innerHTML = isFriend ? ICONS.checklist : ICONS.home;
@@ -1728,6 +1760,7 @@
       state.checkinBrief = data.checkin_brief || null;
       state.questsSummary = data.quests_summary || null;
       state.match3Summary = data.match3_summary || null;
+      state.extrasSummary = data.extras_summary || null;
       if (data.tags_map) state.tagsMap = data.tags_map;
       state.dataSig.us = nextSig;
 
@@ -2109,6 +2142,104 @@
           </div>`
         : "";
 
+    const isNight = Boolean(pet.is_sleeping);
+    const holiday = pet.holiday_today || null;
+    const recentNote = pet.recent_note || null;
+    const wardrobeHtml = window.HedgeWardrobe ? window.HedgeWardrobe.renderPetAccessoriesHtml(pet) : "";
+    const roomDecorHtml = window.HedgeWardrobe ? window.HedgeWardrobe.renderRoomDecorHtml(pet) : "";
+
+    const interactButtons = isFriend
+      ? [
+          { type: "pet", label: "Погладить", icon: ICONS.handHeart },
+          { type: "play", label: "Поиграть", icon: ICONS.sparkles },
+          { type: "wave", label: "Привет", icon: ICONS.star },
+          { type: "highfive", label: "Дай пять", icon: ICONS.check },
+        ]
+      : [
+          { type: "pet", label: "Погладить", icon: ICONS.handHeart },
+          { type: "play", label: "Поиграть", icon: ICONS.sparkles },
+          { type: "hug", label: "Обнимашки", icon: ICONS.heart },
+          { type: "kiss", label: "Поцелуй", icon: ICONS.heartFilled },
+        ];
+
+    const ex = state.extrasSummary || { coupons_active: 0, letters_ready: 0, letters_sealed: 0, piggy_count: 0 };
+    const coupleHubHtml = !isFriend
+      ? `
+        <div class="card couple-hub-card">
+          <div class="couple-hub-head">
+            <h3 class="mood-card-title" style="margin:0;">Для двоих</h3>
+            <span class="couple-hub-sub">Тёплые сюрпризы и общие цели</span>
+          </div>
+          <div class="couple-hub-grid">
+            <button type="button" class="couple-hub-tile tile-coupons" id="btn-hub-coupons">
+              <span class="couple-hub-icon">${ICONS.ticket}</span>
+              <span class="couple-hub-name">Купоны</span>
+              <span class="couple-hub-meta">${ex.coupons_active > 0 ? `${ex.coupons_active} активн.` : "Подарить"}</span>
+              ${ex.coupons_active > 0 ? `<span class="couple-hub-badge">${ex.coupons_active}</span>` : ""}
+            </button>
+            <button type="button" class="couple-hub-tile tile-mailbox ${ex.letters_ready > 0 ? "is-alert" : ""}" id="btn-hub-mailbox">
+              <span class="couple-hub-icon">${ICONS.mail}</span>
+              <span class="couple-hub-name">Почта</span>
+              <span class="couple-hub-meta">${
+                ex.letters_ready > 0
+                  ? `${ex.letters_ready} к открытию`
+                  : ex.letters_sealed > 0
+                    ? `${ex.letters_sealed} в пути`
+                    : "В будущее"
+              }</span>
+              ${ex.letters_ready > 0 ? `<span class="couple-hub-badge is-urgent">${ex.letters_ready}</span>` : ""}
+            </button>
+            <button type="button" class="couple-hub-tile tile-piggy" id="btn-hub-piggy">
+              <span class="couple-hub-icon">${ICONS.piggyBank}</span>
+              <span class="couple-hub-name">Копилки</span>
+              <span class="couple-hub-meta">${ex.piggy_count > 0 ? `${ex.piggy_count} целей` : "На мечту"}</span>
+            </button>
+          </div>
+        </div>`
+      : "";
+
+    const holidayBannerHtml = holiday
+      ? `
+        <div class="holiday-banner">
+          <span class="holiday-banner-icon">${ICONS.party}</span>
+          <div class="holiday-banner-text">
+            <strong>С праздником: ${esc(holiday.title)}!</strong>
+            <span>${esc(holiday.subtitle || "Особенный день для вас")}</span>
+          </div>
+        </div>`
+      : "";
+
+    const speechBubbleHtml = recentNote
+      ? `
+        <button type="button" class="pet-speech-bubble" id="pet-speech-bubble" title="Нажмите, чтобы скрыть">
+          <span class="pet-speech-who">${esc(recentNote.actor_name)}:</span>
+          <span class="pet-speech-msg">${esc(recentNote.message || "")}</span>
+        </button>`
+      : `<button type="button" class="pet-speech-bubble hidden" id="pet-speech-bubble" title="Нажмите, чтобы скрыть"></button>`;
+
+    const nightSkyHtml = isNight
+      ? `
+        <div class="pet-night-overlay" aria-hidden="true">
+          <span class="night-star s1"></span>
+          <span class="night-star s2"></span>
+          <span class="night-star s3"></span>
+          <span class="night-star s4"></span>
+          <span class="night-star s5"></span>
+        </div>`
+      : "";
+
+    const holidayConfettiHtml = holiday
+      ? `
+        <div class="pet-holiday-sparkles" aria-hidden="true">
+          <span class="h-spark hs1"></span>
+          <span class="h-spark hs2"></span>
+          <span class="h-spark hs3"></span>
+          <span class="h-spark hs4"></span>
+          <span class="h-spark hs5"></span>
+          <span class="h-spark hs6"></span>
+        </div>`
+      : "";
+
     els.main.innerHTML = `
       <section class="${pageSectionClass("us")}">
         <!-- Couple Header Card -->
@@ -2141,7 +2272,7 @@
         ${inviteBannerHtml}
 
         <!-- Shared Pet Card -->
-        <div class="card pet-card">
+        <div class="card pet-card ${holiday ? "is-holiday" : ""}">
           <div class="pet-header">
             <div>
               <div class="pet-title-row">
@@ -2160,13 +2291,21 @@
             </button>
           </div>
 
-          <div class="pet-stage ${sceneImgUrl ? "has-scene" : ""}" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
+          ${holidayBannerHtml}
+
+          <div class="pet-stage ${sceneImgUrl ? "has-scene" : ""} ${isNight ? "is-night" : ""} ${holiday ? "is-holiday" : ""}" id="pet-tap-stage" role="button" tabindex="0" aria-label="Покормить питомца">
             ${sceneImgUrl ? `<img src="${esc(sceneImgUrl)}" alt="" class="pet-stage-scene-bg" />` : ""}
             ${sceneImgUrl ? renderSceneEffectsHtml(pet.scene) : ""}
+            ${nightSkyHtml}
+            ${holidayConfettiHtml}
+            ${roomDecorHtml}
             <div class="pet-stage-top">
-              <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
-                <span class="status-dot"></span>
-                <span id="pet-status-text">${esc(pet.status_label)}</span>
+              <div class="pet-stage-left-pills">
+                <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
+                  <span class="status-dot"></span>
+                  <span id="pet-status-text">${esc(pet.status_label)}</span>
+                </div>
+                ${isNight ? `<span class="night-moon-chip" aria-label="Ночной режим">${ICONS.moon}</span>` : ""}
               </div>
               <div class="pet-stage-actions">
                 <button
@@ -2180,12 +2319,17 @@
                     ${state.questsSummary ? state.questsSummary.claimable_count : 0}
                   </span>
                 </button>
+                <button type="button" class="stage-icon-btn" id="btn-open-wardrobe-top" aria-label="Гардероб и комната питомца">
+                  ${ICONS.hanger}
+                </button>
                 <button type="button" class="switch-pet-btn" id="btn-switch-pet">
                   ${ICONS.palette}
                   <span>Образ</span>
                 </button>
               </div>
             </div>
+
+            ${speechBubbleHtml}
 
             <div class="pet-avatar-zone">
               <div class="pet-shadow-oval"></div>
@@ -2202,6 +2346,7 @@
                       ? `<img src="${esc(getPetBlinkUrl(pet.image_url))}" alt="" id="pet-blink-img" class="pet-blink-layer" aria-hidden="true" />`
                       : ""
                   }
+                  <div class="pet-wardrobe-mount" id="pet-wardrobe-mount">${wardrobeHtml}</div>
                 </div>
               </div>
             </div>
@@ -2213,6 +2358,18 @@
             </div>
 
             <div class="tap-fx-layer" id="tap-fx-layer"></div>
+          </div>
+
+          <div class="pet-interact-bar" id="pet-interact-bar">
+            ${interactButtons
+              .map(
+                (b) => `
+                <button type="button" class="pet-interact-btn" data-pet-interact="${b.type}">
+                  <span class="pet-interact-ic">${b.icon}</span>
+                  <span>${b.label}</span>
+                </button>`
+              )
+              .join("")}
           </div>
 
           <div class="partner-feed-row">
@@ -2293,6 +2450,8 @@
             </button>
           </div>
         </div>
+
+        ${coupleHubHtml}
 
         <!-- Mood Check-in Card -->
         <div class="card">
@@ -2416,6 +2575,37 @@
       });
     }
 
+    const wardrobeTopBtn = document.getElementById("btn-open-wardrobe-top");
+    if (wardrobeTopBtn) {
+      wardrobeTopBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        haptic("select");
+        openWardrobeStudio("head");
+      });
+    }
+
+    const speechBubble = document.getElementById("pet-speech-bubble");
+    if (speechBubble) {
+      speechBubble.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        speechBubble.classList.add("hidden");
+      });
+    }
+
+    els.main.querySelectorAll("[data-pet-interact]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const actionType = btn.getAttribute("data-pet-interact");
+        handlePetMiniAction(actionType, btn);
+      });
+    });
+
+    const hubCoupons = document.getElementById("btn-hub-coupons");
+    if (hubCoupons) hubCoupons.addEventListener("click", () => { haptic("select"); openCoupons(); });
+    const hubMailbox = document.getElementById("btn-hub-mailbox");
+    if (hubMailbox) hubMailbox.addEventListener("click", () => { haptic("select"); openMailbox(); });
+    const hubPiggy = document.getElementById("btn-hub-piggy");
+    if (hubPiggy) hubPiggy.addEventListener("click", () => { haptic("select"); openPiggyBanks(); });
+
     const stage = document.getElementById("pet-tap-stage");
     stage.addEventListener("click", handlePetTap);
 
@@ -2480,11 +2670,85 @@
   // =========================================================================
   let lastFedReminderAt = 0;
   let petBounceResetTimer = null;
+  let petWakeTimer = null;
+  let petReactionTimer = null;
+
+  function wakePetBriefly() {
+    const stage = document.getElementById("pet-tap-stage");
+    if (!stage || !stage.classList.contains("is-night")) return;
+    stage.classList.add("is-awake-brief");
+    clearTimeout(petWakeTimer);
+    petWakeTimer = setTimeout(() => {
+      const s = document.getElementById("pet-tap-stage");
+      if (s) s.classList.remove("is-awake-brief");
+    }, 3200);
+  }
+
+  async function handlePetMiniAction(actionType, btnEl) {
+    const pet = state.pet;
+    if (!pet || !actionType) return;
+    haptic("impact", "medium");
+    wakePetBriefly();
+
+    // Play lively instant pet reaction & particle burst
+    const tapRig = document.getElementById("pet-tap-rig");
+    const fxLayer = document.getElementById("tap-fx-layer");
+    const stage = document.getElementById("pet-tap-stage");
+    if (tapRig) {
+      const reactClass = actionType === "play" || actionType === "highfive" ? "react-hop" : "react-purr";
+      tapRig.classList.remove("react-hop", "react-purr");
+      void tapRig.offsetWidth;
+      tapRig.classList.add(reactClass);
+      clearTimeout(petReactionTimer);
+      petReactionTimer = setTimeout(() => {
+        if (tapRig) tapRig.classList.remove("react-hop", "react-purr");
+      }, 720);
+    }
+    if (fxLayer && stage) {
+      const w = stage.clientWidth || 300;
+      const h = stage.clientHeight || 220;
+      for (let i = 0; i < 4; i++) {
+        setTimeout(() => {
+          spawnTapFX(fxLayer, w * (0.34 + Math.random() * 0.32), h * (0.32 + Math.random() * 0.25), false);
+        }, i * 75);
+      }
+    }
+
+    if (btnEl) btnEl.classList.add("is-sending");
+    try {
+      const res = await API.interactWithPet(actionType, null);
+      const bubble = document.getElementById("pet-speech-bubble");
+      if (bubble && res.bubble_text) {
+        bubble.innerHTML = `<span class="pet-speech-who">${esc(res.actor_name)}:</span> <span class="pet-speech-msg">${esc(res.bubble_text)}</span>`;
+        bubble.classList.remove("hidden");
+      }
+      if (res.notified_partner) {
+        haptic("notify", "success");
+        showToast(`${pet.name} передал(а) записку в Telegram!`, true);
+      } else if (res.has_partner && res.cooldown_remaining_sec > 0) {
+        const mins = Math.max(1, Math.ceil(res.cooldown_remaining_sec / 60));
+        showToast(`${pet.name} радуется! Следующее уведомление через ${mins} мин.`);
+      } else {
+        showToast(`${pet.name} счастливо мурлычет!`);
+      }
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      if (btnEl) btnEl.classList.remove("is-sending");
+    }
+  }
 
   function handlePetTap(ev) {
-    if (ev.target.closest("#btn-switch-pet") || ev.target.closest(".pet-stage-actions")) return;
+    if (
+      ev.target.closest("#btn-switch-pet") ||
+      ev.target.closest(".pet-stage-actions") ||
+      ev.target.closest("#pet-speech-bubble")
+    ) {
+      return;
+    }
     const pet = state.pet;
     if (!pet) return;
+    wakePetBriefly();
 
     const stage = document.getElementById("pet-tap-stage");
     const fxLayer = document.getElementById("tap-fx-layer");
@@ -2676,6 +2940,10 @@
         tapRig.appendChild(img);
       }
     }
+    const wardrobeMount = document.getElementById("pet-wardrobe-mount");
+    if (wardrobeMount && window.HedgeWardrobe) {
+      wardrobeMount.innerHTML = window.HedgeWardrobe.renderPetAccessoriesHtml(pet);
+    }
 
     const xpPct = Math.min(100, Math.round((pet.xp / Math.max(1, pet.xp_needed)) * 100));
     const xpNext = document.getElementById("xp-next-label");
@@ -2744,6 +3012,65 @@
       showToast("Задание выполнено! Можно забрать опыт у питомца", true);
     }
     return newlyReady;
+  }
+
+  function openWardrobeStudio(initialTab = "head") {
+    if (!window.HedgeWardrobe) return;
+    window.HedgeWardrobe.openWardrobeStudioSheet({
+      api: API,
+      icons: ICONS,
+      esc,
+      haptic,
+      showToast,
+      openSheet,
+      getPet: () => state.pet,
+      initialTab,
+      onPetUpdated: (nextPet) => {
+        state.pet = nextPet;
+        syncActiveSpacePetInState(nextPet);
+        if (state.activeTab === "us") renderUsView();
+      },
+    });
+  }
+
+  function openCoupons() {
+    if (!window.HedgeExtras) return;
+    window.HedgeExtras.openCouponsSheet({
+      api: API,
+      icons: ICONS,
+      esc,
+      haptic,
+      showToast,
+      openSheet,
+      onExtrasUpdated: () => refreshBootstrapQuietly(),
+    });
+  }
+
+  function openMailbox() {
+    if (!window.HedgeExtras) return;
+    window.HedgeExtras.openMailboxSheet({
+      api: API,
+      icons: ICONS,
+      esc,
+      haptic,
+      showToast,
+      openSheet,
+      onExtrasUpdated: () => refreshBootstrapQuietly(),
+    });
+  }
+
+  function openPiggyBanks() {
+    if (!window.HedgeExtras) return;
+    window.HedgeExtras.openPiggyBanksSheet({
+      api: API,
+      icons: ICONS,
+      esc,
+      haptic,
+      showToast,
+      openSheet,
+      getCouple: () => state.couple,
+      onExtrasUpdated: () => refreshBootstrapQuietly(),
+    });
   }
 
   function openMatch3Game() {
@@ -3280,7 +3607,7 @@
           <button type="submit" class="btn btn-soft btn-sm">Сохранить имя</button>
         </form>
 
-        <div class="segmented-control" style="margin-bottom: 12px;">
+        <div class="segmented-control" style="margin-bottom: 10px;">
           <button type="button" class="seg-btn ${activeTab === "pets" ? "active" : ""}" data-studio-tab="pets">
             ${ICONS.heartFilled}
             <span>Питомцы · ${PET_CATALOG.length}</span>
@@ -3291,9 +3618,25 @@
           </button>
         </div>
 
+        <button type="button" class="wardrobe-jump-banner" id="btn-jump-wardrobe-from-studio">
+          <span class="wardrobe-jump-ic">${ICONS.hanger}</span>
+          <span class="wardrobe-jump-txt">
+            <strong>Гардероб и комната питомца</strong>
+            <span>30 аксессуаров и 10 предметов декора за активность</span>
+          </span>
+          <span class="wardrobe-jump-arrow">${ICONS.chevronRight}</span>
+        </button>
+
         <div id="pet-studio-body"></div>
       `,
       (panel) => {
+        const jumpWardrobeBtn = panel.querySelector("#btn-jump-wardrobe-from-studio");
+        if (jumpWardrobeBtn) {
+          jumpWardrobeBtn.addEventListener("click", () => {
+            haptic("select");
+            openWardrobeStudio("head");
+          });
+        }
         const body = panel.querySelector("#pet-studio-body");
 
         function renderStudioBody() {
