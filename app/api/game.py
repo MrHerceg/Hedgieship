@@ -92,7 +92,7 @@ async def complete_match3(
     if partner_tg_id:
         if reward["evolved"]:
             msg = (
-                f"✨ {current_user.display_name} сыграл(а) в «Угощения для питомца» (+{reward['total_xp']} XP), "
+                f"✨ {current_user.display_name} сыграл(а) в «Мини-игру» (+{reward['total_xp']} XP), "
                 f"и {pet_state['name']} ({reward['species_label']}) повзрослел: «{reward['new_stage_label']}»!"
             )
             background_tasks.add_task(
@@ -103,7 +103,7 @@ async def complete_match3(
             )
         elif reward["duet_completed_now"]:
             msg = (
-                f"🍓 Бонус дуэта в «Угощениях»! Оба прошли уровень сегодня — "
+                f"🍓 Бонус дуэта в «Мини-игре»! Оба прошли уровень сегодня — "
                 f"{pet_state['name']} получил +{reward['duet_xp']} XP!"
             )
             background_tasks.add_task(

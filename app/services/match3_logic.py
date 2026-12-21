@@ -272,6 +272,104 @@ def _make_ice_map(
     return ice
 
 
+def _make_lock_map(
+    size: int,
+    mask: list[list[int]],
+    ice_map: list[list[int]],
+    lock_pattern: str,
+) -> list[list[int]]:
+    """Generate immovable padlock cells (0 = unlocked, 1 = locked).
+
+    Strict fairness guarantees:
+    - Never overlaps with ice (ice_map[r][c] == 0)
+    - Never sits on a 2-neighbor corner/dead-end (neighbors >= 3)
+    - Always lies on at least one contiguous 3-cell horizontal or vertical playable run
+      so the player can always match 3 with it even without boosters.
+    """
+    locks = [[0 for _ in range(size)] for _ in range(size)]
+    if lock_pattern == "none":
+        return locks
+
+    n = size
+    mid = n // 2
+
+    def is_fair_lock_cell(r: int, c: int) -> bool:
+        if not (0 <= r < n and 0 <= c < n):
+            return False
+        if mask[r][c] != 1 or ice_map[r][c] > 0:
+            return False
+        neighbors = sum(
+            1
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
+            if 0 <= r + dr < n and 0 <= c + dc < n and mask[r + dr][c + dc] == 1
+        )
+        if neighbors < 3:
+            return False
+        # Must belong to a contiguous horizontal OR vertical run of >= 3 playable cells
+        h_run = 1
+        cc = c - 1
+        while cc >= 0 and mask[r][cc] == 1:
+            h_run += 1
+            cc -= 1
+        cc = c + 1
+        while cc < n and mask[r][cc] == 1:
+            h_run += 1
+            cc += 1
+        v_run = 1
+        rr = r - 1
+        while rr >= 0 and mask[rr][c] == 1:
+            v_run += 1
+            rr -= 1
+        rr = r + 1
+        while rr < n and mask[rr][c] == 1:
+            v_run += 1
+            rr += 1
+        return h_run >= 3 or v_run >= 3
+
+    def try_place_pairs(candidate_pairs: list[tuple[tuple[int, int], tuple[int, int]]], max_locks: int) -> None:
+        placed = 0
+        for (r1, c1), (r2, c2) in candidate_pairs:
+            if placed + 2 > max_locks:
+                return
+            if (r1, c1) == (r2, c2):
+                continue
+            if (
+                locks[r1][c1] == 0
+                and locks[r2][c2] == 0
+                and is_fair_lock_cell(r1, c1)
+                and is_fair_lock_cell(r2, c2)
+            ):
+                locks[r1][c1] = 1
+                locks[r2][c2] = 1
+                placed += 2
+
+    # All candidate pairs are strictly left-right mirror symmetric!
+    p_outer_top = ((0, 2), (0, n - 3))
+    p_outer_bot = ((n - 1, 2), (n - 1, n - 3))
+    p_outer_up_lr = ((2, 0), (2, n - 1))
+    p_outer_mid_lr = ((mid - 1, 0), (mid - 1, n - 1)) if n % 2 == 0 else ((mid, 0), (mid, n - 1))
+    p_outer_dn_lr = ((n - 3, 0), (n - 3, n - 1))
+    p_inner_top = ((1, 1), (1, n - 2))
+    p_inner_bot = ((n - 2, 1), (n - 2, n - 2))
+    p_inner_mid = ((mid, 1), (mid, n - 2))
+    p_inner_up = ((2, 1), (2, n - 2))
+
+    if lock_pattern == "pair_mid":
+        try_place_pairs([p_inner_mid, p_outer_top, p_outer_mid_lr, p_outer_up_lr], 2)
+    elif lock_pattern == "corners_4":
+        try_place_pairs([p_inner_top, p_inner_bot, p_outer_top, p_outer_bot, p_outer_up_lr, p_outer_mid_lr], 4)
+    elif lock_pattern == "side_4":
+        try_place_pairs([p_inner_mid, p_outer_top, p_outer_bot, p_outer_up_lr, p_outer_mid_lr, p_inner_up], 4)
+    elif lock_pattern == "outer_gates_4":
+        try_place_pairs([p_outer_top, p_outer_bot, p_outer_up_lr, p_outer_mid_lr, p_outer_dn_lr, p_inner_top], 4)
+    elif lock_pattern == "six_gates":
+        try_place_pairs([p_outer_top, p_outer_bot, p_outer_up_lr, p_outer_mid_lr, p_outer_dn_lr, p_inner_top, p_inner_bot], 6)
+    elif lock_pattern == "eight_vault":
+        try_place_pairs([p_outer_top, p_outer_bot, p_outer_up_lr, p_outer_dn_lr, p_outer_mid_lr, p_inner_top, p_inner_bot], 8)
+
+    return locks
+
+
 def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
     """Return balanced, deterministic level definition for level 1..100 with smooth difficulty scaling."""
     lvl = max(1, min(MATCH3_TOTAL_LEVELS, int(level_num)))
@@ -357,7 +455,6 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
             ice_layers = 2 if pos in (0, 2) else 1
             core_layers = 2 if ice_pattern in ("fortress", "double_ring", "full_frost") else None
         elif lvl <= 80:
-            # 8x8 begins: slightly cleaner patterns on Lv 71-72 to introduce the bigger board, then ramp up
             patterns = ["center_band", "plus", "twin_pillars", "x_cross", "fortress", "two_rows", "checker_mid", "double_ring", "fortress", "double_ring"]
             ice_pattern = patterns[pos]
             ice_layers = 2 if pos in (1, 3, 5) else 1
@@ -368,7 +465,6 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
             ice_layers = 2 if pos in (0, 2, 5) else 1
             core_layers = 2 if ice_pattern in ("fortress", "double_ring", "full_frost") else None
         else:
-            # Chapter 10 (91..100): Grandmaster Finale
             patterns = ["fortress", "two_rows", "double_ring", "twin_pillars", "full_frost", "fortress", "checker_mid", "double_ring", "full_frost", "double_ring"]
             ice_pattern = patterns[pos]
             ice_layers = 2 if pos in (1, 3, 6) else 1
@@ -388,70 +484,112 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
                 if neighbors <= 2:
                     ice_map[r][c] = 1
 
+    # 3b) Progressive padlock obstacles starting cleanly at Level 16 (pure-lock intro with 0 ice!)
+    lock_pattern = "none"
+    if lvl == 16:
+        lock_pattern = "corners_4"
+    elif lvl == 18:
+        lock_pattern = "pair_mid"
+    elif lvl == 20:
+        lock_pattern = "outer_gates_4"
+    elif 21 <= lvl <= 30:
+        if pos in (1, 5):
+            lock_pattern = "pair_mid"
+        elif pos in (3, 7, 9):
+            lock_pattern = "outer_gates_4"
+    elif 31 <= lvl <= 50:
+        if pos in (1, 5):
+            lock_pattern = "side_4"
+        elif pos in (3, 7, 9):
+            lock_pattern = "outer_gates_4"
+    elif 51 <= lvl <= 70:
+        if pos in (0, 4, 8):
+            lock_pattern = "outer_gates_4"
+        elif pos in (2, 6, 9):
+            lock_pattern = "six_gates"
+    elif 71 <= lvl <= 80:
+        if pos in (0, 3, 7):
+            lock_pattern = "outer_gates_4"
+        elif pos in (2, 5, 8, 9):
+            lock_pattern = "six_gates"
+    elif 81 <= lvl <= 100:
+        if pos in (0, 3):
+            lock_pattern = "outer_gates_4"
+        elif pos in (2, 5, 7):
+            lock_pattern = "six_gates"
+        elif pos in (8, 9):
+            lock_pattern = "eight_vault" if board_pattern != "heart" else "outer_gates_4"
+
+    lock_map = _make_lock_map(size, mask, ice_map, lock_pattern)
+
     ice_cells = sum(1 for row in ice_map for v in row if v > 0)
     ice_hits = sum(v for row in ice_map for v in row)
+    lock_cells = sum(1 for row in lock_map for v in row if v > 0)
     has_thick_ice = any(v >= 2 for row in ice_map for v in row)
 
-    # 4) Progressive goals (1..3 goals per level, deterministically varied treats)
+    # 4) Progressive goals (strictly 1..3 goals per level so HUD always stays 1 crisp row!)
     goals: list[dict[str, Any]] = []
     if ice_cells > 0:
         goals.append({"type": "ice", "target": ice_cells, "label": "Льдинки"})
+    if lock_cells > 0:
+        goals.append({"type": "lock", "target": lock_cells, "label": "Замочки"})
 
     t1 = (lvl * 2 - 1) % treat_count
     t2 = (t1 + 2) % treat_count
     t3 = (t1 + 4) % treat_count
 
+    def can_add_goal() -> bool:
+        return len(goals) < 3
+
     if lvl <= 4:
         base_amt = 10 + lvl * 2 + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": base_amt})
-        if lvl >= 3:
+        if lvl >= 3 and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": 10 + cycle_bump})
     elif lvl <= 10:
         amt1 = 12 + (lvl - 4) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_cells == 0:
+        if ice_cells == 0 and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": amt1})
     elif lvl <= 20:
         amt1 = 14 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_cells <= 6 or is_boss:
+        if (ice_cells <= 6 or is_boss) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(12, amt1 - 2)})
     elif lvl <= 30:
         amt1 = 16 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 14 or is_boss:
+        if (ice_hits <= 14 or is_boss) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(13, amt1 - 3)})
     elif lvl <= 50:
         amt1 = 15 + tier + (pos // 3) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 18 or is_boss:
+        if (ice_hits <= 18 or is_boss) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(13, amt1 - 3)})
     elif lvl <= 70:
         amt1 = 17 + (tier - 4) * 2 + (pos // 3) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 24 or is_boss or pos in (3, 6):
+        if (ice_hits <= 24 or is_boss or pos in (3, 6)) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(14, amt1 - 3)})
-        if ice_cells == 0:
+        if ice_cells == 0 and can_add_goal():
             goals.append({"type": "treat", "treat_id": t3, "target": max(14, amt1 - 4)})
     elif lvl <= 80:
-        # 8x8 Chapter 8: larger board allows higher treat goals
         amt1 = 22 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 30 or is_boss or pos in (2, 5, 8):
+        if (ice_hits <= 30 or is_boss or pos in (2, 5, 8)) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(18, amt1 - 4)})
     elif lvl <= 90:
-        amt1 = 25 + (pos // 2) + cycle_bump
+        amt1 = 24 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 36 or is_boss or pos in (1, 4, 7):
+        if (ice_hits <= 36 or is_boss or pos in (1, 4, 7)) and can_add_goal():
             goals.append({"type": "treat", "treat_id": t2, "target": max(20, amt1 - 4)})
     else:
-        # Chapter 10 (91..100): Grandmaster Finale
-        amt1 = 27 + (pos // 2) + cycle_bump
+        amt1 = 26 + (pos // 2) + cycle_bump
         goals.append({"type": "treat", "treat_id": t1, "target": amt1})
-        if ice_hits <= 42 or is_boss or pos % 2 == 1:
-            goals.append({"type": "treat", "treat_id": t2, "target": max(22, amt1 - 4)})
+        if (ice_hits <= 42 or is_boss or pos % 2 == 1) and can_add_goal():
+            goals.append({"type": "treat", "treat_id": t2, "target": max(21, amt1 - 4)})
 
-    # 5) Smoothly calibrated move budget: rises for larger boards/heavy ice, tightens relative to work with level
+    # 5) Smoothly calibrated move budget accounting for ice, immovable locks & board size
     if lvl <= 4:
         moves = 18 + (lvl % 2) * 2
     elif lvl <= 10:
@@ -459,25 +597,28 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
     else:
         num_treat_goals = sum(1 for g in goals if g["type"] == "treat")
         base_treat_total = sum(int(g["target"]) for g in goals if g["type"] == "treat") - cycle_bump * num_treat_goals
-        # 8x8 boards clear ~15% more tiles per cascade; higher tiers tighten pressure smoothly
         treat_w = 0.85 if treat_count <= 5 else 1.0
         board_eff = 1.0 if size <= 7 else 1.15
-        effort = (ice_hits * 1.12 + base_treat_total * treat_w * (0.68 if ice_hits > 0 else 0.96)) / board_eff
-        # Target effort-per-move ramps smoothly from ~1.04 at Lv 11 to ~2.45 at Lv 100
+        has_obstacles = (ice_hits > 0) or (lock_cells > 0)
+        effort = (
+            ice_hits * 1.12
+            + lock_cells * 1.48
+            + base_treat_total * treat_w * (0.68 if has_obstacles else 0.96)
+        ) / board_eff
         progress = (lvl - 11) / 89.0
-        target_pressure = 1.04 + progress * 1.38 + (0.08 if is_boss else 0.0)
+        target_pressure = 1.04 + progress * 1.32 + (0.07 if is_boss else 0.0)
         raw_moves = round(effort / target_pressure)
-        # Keep cozy playable bounds per board tier
         min_moves = 19 if size == 7 else 22
-        max_moves = 25 if lvl <= 30 else (28 if size == 7 else 30)
-        shape_pad = 1 if board_pattern == "center_hole" and lvl >= 70 else 0
-        moves = max(min_moves, min(max_moves, raw_moves + shape_pad + (1 if has_thick_ice and lvl < 45 else 0)))
+        max_moves = 26 if lvl <= 30 else (29 if size == 7 else 32)
+        shape_pad = 1 if board_pattern in ("center_hole", "heart") and lvl >= 70 else 0
+        lock_pad = 2 if lock_cells >= 6 else (1 if lock_cells >= 4 else 0)
+        moves = max(min_moves, min(max_moves, raw_moves + shape_pad + lock_pad + (1 if has_thick_ice and lvl < 45 else 0)))
 
     # Slight +1 move cushion on Cycle 2+ while treat goals step up by cycle_bump
     if cyc >= 2:
         moves += 1
 
-    target_score = 450 + lvl * 34 + (ice_hits * 32) + (150 if is_boss else 0)
+    target_score = 450 + lvl * 34 + (ice_hits * 32) + (lock_cells * 55) + (150 if is_boss else 0)
 
     return {
         "level": lvl,
@@ -491,6 +632,7 @@ def build_match3_level_config(level_num: int, cycle: int = 1) -> dict[str, Any]:
         "board_pattern": board_pattern,
         "mask": mask,
         "ice": ice_map,
+        "locks": lock_map,
         "goals": goals,
     }
 

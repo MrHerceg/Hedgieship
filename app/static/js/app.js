@@ -2273,7 +2273,7 @@
             >
               <span class="pet-activity-icon">${ICONS.gamepad}</span>
               <span class="pet-activity-text">
-                <span class="pet-activity-title">Угощения</span>
+                <span class="pet-activity-title">Мини-игра</span>
                 <span class="pet-activity-sub" id="pet-match3-card-sub">
                   ${
                     state.match3Summary

@@ -55,6 +55,7 @@
     let size = 6;
     let mask = [];
     let ice = [];
+    let locks = [];
     let grid = [];
     let movesLeft = 0;
     let score = 0;
@@ -119,13 +120,13 @@
             <button type="button" class="m3-nav-circle" id="m3-close-loading" aria-label="Выйти">
               ${icons.chevronLeft}
             </button>
-            <span class="m3-loading-title">Угощения</span>
+            <span class="m3-loading-title">Мини-игра</span>
             <span class="m3-nav-spacer"></span>
           </div>
         </div>
         <div class="m3-loading-box">
           <div class="m3-loading-spinner"></div>
-          <span>Готовим угощения для питомца...</span>
+          <span>Загружаем уровень...</span>
         </div>
       </div>`;
     const closeLoadingBtn = overlayEl.querySelector("#m3-close-loading");
@@ -145,7 +146,23 @@
     }
 
     function isPlayable(r, c) {
-      return r >= 0 && r < size && c >= 0 && c < size && mask[r][c] === 1;
+      return r >= 0 && r < size && c >= 0 && c < size && mask[r] && mask[r][c] === 1;
+    }
+
+    function isLocked(r, c) {
+      return Boolean(locks[r] && locks[r][c] > 0);
+    }
+
+    function shakeLockedCell(r, c) {
+      haptic("impact", "light");
+      const cell = overlayEl.querySelector(`.m3-cell[data-r="${r}"][data-c="${c}"]`);
+      if (!cell) return;
+      cell.classList.remove("lock-shake");
+      void cell.offsetWidth;
+      cell.classList.add("lock-shake");
+      setTimeout(() => {
+        if (cell.isConnected) cell.classList.remove("lock-shake");
+      }, 300);
     }
 
     function findMatchRuns(board) {
@@ -262,7 +279,7 @@
       const moves = [];
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
-          if (!isPlayable(r, c) || !board[r][c]) continue;
+          if (!isPlayable(r, c) || !board[r][c] || isLocked(r, c)) continue;
           const dirs = [
             [0, 1],
             [1, 0],
@@ -270,7 +287,7 @@
           for (const [dr, dc] of dirs) {
             const nr = r + dr;
             const nc = c + dc;
-            if (!isPlayable(nr, nc) || !board[nr][nc]) continue;
+            if (!isPlayable(nr, nc) || !board[nr][nc] || isLocked(nr, nc)) continue;
             const a = board[r][c];
             const b = board[nr][nc];
             if (a.special === "color" || b.special === "color" || (a.special && b.special)) {
@@ -336,7 +353,7 @@
       const normalTypes = [];
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
-          if (isPlayable(r, c) && grid[r][c] && !grid[r][c].special) {
+          if (isPlayable(r, c) && grid[r][c] && !grid[r][c].special && !isLocked(r, c)) {
             coords.push([r, c]);
             normalTypes.push(grid[r][c].type);
           }
@@ -395,11 +412,11 @@
       if (findValidMoves(grid).length === 0) {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c + 2 < size; c++) {
-            const p0 = isPlayable(r, c) && grid[r][c] && !grid[r][c].special;
-            const p1 = isPlayable(r, c + 1) && grid[r][c + 1] && !grid[r][c + 1].special;
-            const p2 = isPlayable(r, c + 2) && grid[r][c + 2] && !grid[r][c + 2].special;
-            const pUp = isPlayable(r - 1, c + 2) && grid[r - 1][c + 2] && !grid[r - 1][c + 2].special;
-            const pDn = isPlayable(r + 1, c + 2) && grid[r + 1][c + 2] && !grid[r + 1][c + 2].special;
+            const p0 = isPlayable(r, c) && grid[r][c] && !grid[r][c].special && !isLocked(r, c);
+            const p1 = isPlayable(r, c + 1) && grid[r][c + 1] && !grid[r][c + 1].special && !isLocked(r, c + 1);
+            const p2 = isPlayable(r, c + 2) && grid[r][c + 2] && !grid[r][c + 2].special && !isLocked(r, c + 2);
+            const pUp = isPlayable(r - 1, c + 2) && grid[r - 1][c + 2] && !grid[r - 1][c + 2].special && !isLocked(r - 1, c + 2);
+            const pDn = isPlayable(r + 1, c + 2) && grid[r + 1][c + 2] && !grid[r + 1][c + 2].special && !isLocked(r + 1, c + 2);
             if (p0 && p1 && p2 && (pUp || pDn)) {
               const targetT = grid[r][c].type;
               const altT = (targetT + 1) % treatCount;
@@ -419,6 +436,9 @@
       size = cfg.size || 6;
       mask = cfg.mask.map((row) => row.slice());
       ice = cfg.ice.map((row) => row.slice());
+      locks = Array.isArray(cfg.locks)
+        ? cfg.locks.map((row) => row.slice())
+        : Array.from({ length: size }, () => Array(size).fill(0));
       movesLeft = cfg.moves || 20;
       score = 0;
       busy = false;
@@ -470,6 +490,14 @@
       }
     }
 
+    function recordLockBroken() {
+      for (const g of goalsProgress) {
+        if (g.type === "lock" && g.current < g.target) {
+          g.current += 1;
+        }
+      }
+    }
+
     function getStarMeterPercent() {
       const targetScore = Math.max(300, (cfg && cfg.target_score) || 600);
       return Math.min(100, Math.round((score / targetScore) * 100));
@@ -484,6 +512,13 @@
             return `
               <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
                 <span class="m3-goal-icon is-ice">${icons.snowflake}</span>
+                <span class="m3-goal-num">${done ? icons.check : rem}</span>
+              </div>`;
+          }
+          if (g.type === "lock") {
+            return `
+              <div class="m3-goal-pill ${done ? "done" : ""}" data-goal-idx="${idx}">
+                <span class="m3-goal-icon is-lock">${icons.lock}</span>
                 <span class="m3-goal-num">${done ? icons.check : rem}</span>
               </div>`;
           }
@@ -537,10 +572,11 @@
             continue;
           }
           const iceLvl = ice[r][c] || 0;
+          const locked = isLocked(r, c);
           const tile = grid[r][c];
-          const isSel = selected && selected.r === r && selected.c === c;
+          const isSel = !locked && selected && selected.r === r && selected.c === c;
           const iceCls = iceLvl === 2 ? "ice-2" : iceLvl === 1 ? "ice-1" : "";
-          const dropRows = tile && tile.dropRows > 0 ? Math.min(size + 1, tile.dropRows) : 0;
+          const dropRows = !locked && tile && tile.dropRows > 0 ? Math.min(size + 1, tile.dropRows) : 0;
           const dropPx = Math.round(dropRows * stride);
           const dropMs = Math.min(340, 185 + dropRows * 28);
           const dropStyle =
@@ -548,9 +584,14 @@
               ? `style="--drop-px: -${dropPx}px; --drop-ms: ${dropMs}ms;"`
               : "";
           html += `
-            <div class="m3-cell ${iceCls} ${isSel ? "selected" : ""} ${dropRows > 0 ? "dropping" : ""}" data-r="${r}" data-c="${c}" ${dropStyle}>
+            <div class="m3-cell ${iceCls} ${locked ? "is-locked" : ""} ${isSel ? "selected" : ""} ${dropRows > 0 ? "dropping" : ""}" data-r="${r}" data-c="${c}" ${dropStyle}>
               ${iceLvl > 0 ? `<span class="m3-ice-pane level-${iceLvl}" aria-hidden="true">${icons.snowflake}</span>` : ""}
               ${renderTileInnerHtml(tile)}
+              ${
+                locked
+                  ? `<span class="m3-lock-overlay" aria-hidden="true"><span class="m3-lock-badge">${icons.lock}</span></span>`
+                  : ""
+              }
             </div>`;
         }
       }
@@ -768,6 +809,14 @@
           fx.appendChild(shard);
           setTimeout(() => shard.remove(), 420);
         }
+        if (isLocked(r, c)) {
+          const snap = document.createElement("span");
+          snap.className = "m3-fx-lock-pop";
+          snap.style.left = `${pt.x}px`;
+          snap.style.top = `${pt.y}px`;
+          fx.appendChild(snap);
+          setTimeout(() => snap.remove(), 420);
+        }
       });
     }
 
@@ -799,7 +848,7 @@
               <img src="${esc(TOOL_ASSETS.rules)}" alt="" class="m3-rules-icon" />
               <div>
                 <h3 class="m3-rules-title">Правила и опыт</h3>
-                <p class="m3-rules-sub">Угощения для питомца · ${g.total_levels} уровней по кругу</p>
+                <p class="m3-rules-sub">Мини-игра · ${g.total_levels} уровней по кругу</p>
               </div>
             </div>
             <button type="button" class="sheet-close-btn" id="m3-close-rules" aria-label="Закрыть">${icons.close}</button>
@@ -858,6 +907,10 @@
                 <div class="m3-help-item">
                   <span class="m3-help-badge">${icons.sparkles}</span>
                   <span><strong>Два бустера рядом</strong> — поменяй их местами для супер-комбо!</span>
+                </div>
+                <div class="m3-help-item">
+                  <span class="m3-help-badge is-lock">${icons.lock}</span>
+                  <span><strong>Замочек (с 16 ур.)</strong> — фишку нельзя сдвинуть, но можно открыть, собрав с ней комбо 3+ в ряд, бустером или молоточком.</span>
                 </div>
               </div>
             </div>
@@ -987,7 +1040,7 @@
 
             <div class="m3-board-frame">
               <div class="m3-mallet-banner hidden" id="m3-mallet-banner">
-                <span>Нажмите на любую фишку или льдинку</span>
+                <span>Нажмите на фишку, льдинку или замочек</span>
                 <button type="button" class="m3-mallet-cancel" id="m3-mallet-cancel">Отмена</button>
               </div>
               <div class="m3-board-wrap">
@@ -1283,6 +1336,12 @@
           useMalletOnCell(pos.r, pos.c);
           return;
         }
+        if (isLocked(pos.r, pos.c)) {
+          selected = null;
+          syncSelectionDOM();
+          shakeLockedCell(pos.r, pos.c);
+          return;
+        }
         pointerState = {
           r: pos.r,
           c: pos.c,
@@ -1334,6 +1393,12 @@
     }
 
     function handleCellTap(r, c) {
+      if (isLocked(r, c)) {
+        selected = null;
+        syncSelectionDOM();
+        shakeLockedCell(r, c);
+        return;
+      }
       if (!selected) {
         selected = { r, c };
         haptic("select");
@@ -1429,7 +1494,7 @@
       for (let c = 0; c < size; c++) {
         const playableRows = [];
         for (let r = size - 1; r >= 0; r--) {
-          if (isPlayable(r, c)) playableRows.push(r);
+          if (isPlayable(r, c) && !isLocked(r, c)) playableRows.push(r);
         }
         const surviving = [];
         for (const r of playableRows) {
@@ -1492,6 +1557,10 @@
           if (ice[r][c] === 0) {
             recordIceMelted();
           }
+        }
+        if (isLocked(r, c)) {
+          locks[r][c] = 0;
+          recordLockBroken();
         }
         const sp = spawnMap.get(k);
         if (sp) {
@@ -1648,6 +1717,11 @@
       if (busy || levelEnded) return;
       if (!isPlayable(r1, c1) || !isPlayable(r2, c2)) return;
       if (!grid[r1][c1] || !grid[r2][c2]) return;
+      if (isLocked(r1, c1) || isLocked(r2, c2)) {
+        if (isLocked(r1, c1)) shakeLockedCell(r1, c1);
+        if (isLocked(r2, c2)) shakeLockedCell(r2, c2);
+        return;
+      }
 
       busy = true;
       clearHintDOM();
