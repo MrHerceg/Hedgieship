@@ -309,12 +309,13 @@ async def load_recent_pet_interaction(
     current_user: User,
     members: list[User],
 ) -> tuple[dict[str, Any] | None, int]:
-    """Return (latest visible speech-bubble note within 6h, current_user Telegram cooldown seconds)."""
+    """Return (partner's latest pet note within 2h, current_user Telegram cooldown seconds)."""
     now_utc = datetime.utcnow()
-    six_hours_ago = now_utc - timedelta(hours=6)
+    two_hours_ago = now_utc - timedelta(hours=2)
     cooldown_cutoff = now_utc - timedelta(seconds=PET_INTERACT_COOLDOWN_SECONDS)
+    upper_bound = now_utc + timedelta(seconds=5)
 
-    # Check current user's Telegram notification cooldown
+    # Check current user's Telegram notification cooldown (UTC-safe bounds)
     cd_res = await db.execute(
         select(PetInteractionLog.created_at)
         .where(
@@ -322,6 +323,7 @@ async def load_recent_pet_interaction(
             PetInteractionLog.actor_user_id == current_user.id,
             PetInteractionLog.notified_partner.is_(True),
             PetInteractionLog.created_at >= cooldown_cutoff,
+            PetInteractionLog.created_at <= upper_bound,
         )
         .order_by(PetInteractionLog.created_at.desc())
         .limit(1)
@@ -329,25 +331,23 @@ async def load_recent_pet_interaction(
     last_notified_at = cd_res.scalar_one_or_none()
     cooldown_sec = 0
     if last_notified_at is not None:
-        elapsed = (now_utc - last_notified_at).total_seconds()
-        cooldown_sec = max(0, int(PET_INTERACT_COOLDOWN_SECONDS - elapsed))
+        elapsed = max(0.0, (now_utc - last_notified_at).total_seconds())
+        cooldown_sec = max(0, min(PET_INTERACT_COOLDOWN_SECONDS, int(PET_INTERACT_COOLDOWN_SECONDS - elapsed)))
 
-    # Prefer partner's latest interaction note within 6 hours; fallback to own recent note
+    # Return ONLY partner's latest interaction note within 2 hours (own actions never persist across reloads)
     note_res = await db.execute(
         select(PetInteractionLog)
         .where(
             PetInteractionLog.couple_id == couple.id,
             PetInteractionLog.pet_id == pet.id,
-            PetInteractionLog.created_at >= six_hours_ago,
+            PetInteractionLog.actor_user_id != current_user.id,
+            PetInteractionLog.created_at >= two_hours_ago,
+            PetInteractionLog.created_at <= upper_bound,
         )
         .order_by(PetInteractionLog.created_at.desc())
-        .limit(8)
+        .limit(1)
     )
-    recent_rows = list(note_res.scalars().all())
-    chosen = next((r for r in recent_rows if r.actor_user_id != current_user.id), None)
-    if chosen is None and recent_rows:
-        chosen = recent_rows[0]
-
+    chosen = note_res.scalar_one_or_none()
     if chosen is None:
         return None, cooldown_sec
 
@@ -360,7 +360,7 @@ async def load_recent_pet_interaction(
             "message": chosen.message_text,
             "actor_user_id": chosen.actor_user_id,
             "actor_name": actor.display_name if actor else "Партнёр",
-            "from_partner": chosen.actor_user_id != current_user.id,
+            "from_partner": True,
             "created_at": chosen.created_at.isoformat() if chosen.created_at else None,
         },
         cooldown_sec,

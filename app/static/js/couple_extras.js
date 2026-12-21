@@ -119,6 +119,18 @@
   // =========================================================================
   // Cinema Animation Overlay (Coupons, Letters, Coin Drop, Piggy Smash)
   // =========================================================================
+  let fxTimers = [];
+
+  function scheduleFxTimer(fn, ms) {
+    const id = setTimeout(fn, ms);
+    fxTimers.push(id);
+    return id;
+  }
+
+  function clearFxTimers() {
+    while (fxTimers.length) clearTimeout(fxTimers.pop());
+  }
+
   function getFxOverlay() {
     let el = document.getElementById("extras-fx-overlay");
     if (!el) {
@@ -129,15 +141,61 @@
       el.setAttribute("aria-modal", "true");
       document.body.appendChild(el);
     }
+    clearFxTimers();
+    el.onclick = null;
     return el;
   }
 
   function hideFxOverlay() {
+    clearFxTimers();
     const el = document.getElementById("extras-fx-overlay");
     if (el) {
+      el.onclick = null;
       el.classList.add("hidden");
       el.innerHTML = "";
     }
+  }
+
+  function localTodayIso(daysAdd = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + daysAdd);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  // Two-tap safe delete helper so users never lose coupons/letters/piggy banks from a stray thumb tap
+  function bindTwoTapDelete(btn, haptic, onConfirmed) {
+    let resetTimer = null;
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      if (btn.dataset.armed !== "1") {
+        haptic("select");
+        btn.dataset.armed = "1";
+        btn.dataset.origHtml = btn.innerHTML;
+        btn.classList.add("is-confirm");
+        btn.textContent = "Точно?";
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.dataset.armed = "0";
+          btn.classList.remove("is-confirm");
+          if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+        }, 3000);
+        return;
+      }
+      clearTimeout(resetTimer);
+      btn.disabled = true;
+      try {
+        await onConfirmed();
+      } catch (_) {
+        btn.disabled = false;
+        btn.dataset.armed = "0";
+        btn.classList.remove("is-confirm");
+        if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+      }
+    });
   }
 
   function buildConfettiPieces(count = 22) {
@@ -177,16 +235,16 @@
       if (onDone) onDone();
     };
     ov.querySelector("#fx-close-btn").addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov) close();
-    });
+    };
   }
 
   function playCouponRedeemAnimation(coupon, esc, haptic, onDone) {
     const ov = getFxOverlay();
     const col = couponColor(coupon.color_theme);
     haptic("impact", "heavy");
-    setTimeout(() => haptic("notify", "success"), 340);
+    scheduleFxTimer(() => haptic("notify", "success"), 340);
     ov.innerHTML = `
       <div class="fx-stage-card fx-coupon-redeem-stage">
         <div class="fx-confetti-burst">${buildConfettiPieces(26)}</div>
@@ -209,16 +267,16 @@
       if (onDone) onDone();
     };
     ov.querySelector("#fx-close-btn").addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov) close();
-    });
+    };
   }
 
   function playLetterSealAnimation(letter, esc, haptic, onDone) {
     const ov = getFxOverlay();
     const env = envTheme(letter.envelope_theme);
     haptic("impact", "medium");
-    setTimeout(() => haptic("notify", "success"), 900);
+    scheduleFxTimer(() => haptic("notify", "success"), 900);
     ov.innerHTML = `
       <div class="fx-stage-card fx-letter-seal-stage">
         <div class="fx-envelope-scene is-sealing" style="--env-body:${env.body};--env-flap:${env.flap};--env-seal:${env.seal};--env-border:${env.border};">
@@ -244,9 +302,9 @@
       if (onDone) onDone();
     };
     ov.querySelector("#fx-close-btn").addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov) close();
-    });
+    };
   }
 
   function playLetterOpenAnimation(letter, icons, esc, haptic, onDone) {
@@ -296,7 +354,7 @@
       envScene.classList.remove("is-ready-open");
       envScene.classList.add("is-opening");
       if (sealHint) sealHint.classList.add("hidden");
-      setTimeout(() => {
+      scheduleFxTimer(() => {
         haptic("notify", "success");
         if (parchment) parchment.classList.add("visible");
         if (closeBtn) closeBtn.classList.remove("hidden");
@@ -313,16 +371,15 @@
       if (onDone) onDone();
     };
     closeBtn.addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov && (!closeBtn.classList.contains("hidden") || alreadyOpened)) close();
-    });
+    };
   }
 
-  function playCoinDropAnimation(bank, addedAmount, direction, goalReached, esc, haptic, onDone) {
+  function playCoinDropAnimation(bank, addedAmount, goalReached, esc, haptic, onDone) {
     const ov = getFxOverlay();
     haptic("impact", "medium");
-    setTimeout(() => haptic("notify", "success"), 480);
-    const sign = direction === "withdraw" ? "-" : "+";
+    scheduleFxTimer(() => haptic("notify", "success"), 480);
     ov.innerHTML = `
       <div class="fx-stage-card fx-coin-stage">
         ${goalReached ? `<div class="fx-confetti-burst">${buildConfettiPieces(24)}</div>` : ""}
@@ -333,7 +390,7 @@
           <div class="fx-piggy-bounce-box">
             ${piggyIllustrationSvg(bank.color_theme, false)}
           </div>
-          <div class="fx-coin-amount-float">${sign}${esc(formatMoney(addedAmount, bank.currency_symbol))}</div>
+          <div class="fx-coin-amount-float">+${esc(formatMoney(addedAmount, bank.currency_symbol))}</div>
         </div>
         <div class="fx-stage-title">${goalReached ? "Цель 100% собрана!" : "Копилка пополнена!"}</div>
         <p class="fx-stage-caption">
@@ -349,17 +406,17 @@
       if (onDone) onDone();
     };
     ov.querySelector("#fx-close-btn").addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov) close();
-    });
+    };
   }
 
   function playPiggySmashAnimation(bank, esc, haptic, onDone) {
     const ov = getFxOverlay();
     const col = couponColor(bank.color_theme);
     haptic("impact", "heavy");
-    setTimeout(() => haptic("impact", "heavy"), 320);
-    setTimeout(() => haptic("notify", "success"), 640);
+    scheduleFxTimer(() => haptic("impact", "heavy"), 320);
+    scheduleFxTimer(() => haptic("notify", "success"), 640);
 
     const shards = [
       { tx: "-86px", ty: "-58px", rot: "-48deg" },
@@ -410,9 +467,9 @@
       if (onDone) onDone();
     };
     ov.querySelector("#fx-close-btn").addEventListener("click", close);
-    ov.addEventListener("click", (ev) => {
+    ov.onclick = (ev) => {
       if (ev.target === ov) close();
-    });
+    };
   }
 
   // =========================================================================
@@ -571,9 +628,8 @@
           });
 
           root.querySelectorAll("[data-del-coupon]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
-              const cid = Number(btn.getAttribute("data-del-coupon"));
-              btn.disabled = true;
+            const cid = Number(btn.getAttribute("data-del-coupon"));
+            bindTwoTapDelete(btn, haptic, async () => {
               try {
                 await api.deleteCoupon(cid);
                 haptic("notify", "success");
@@ -582,7 +638,7 @@
                 await loadCoupons();
               } catch (err) {
                 showToast(err.message);
-                btn.disabled = false;
+                throw err;
               }
             });
           });
@@ -648,7 +704,7 @@
               </div>
               <div class="field">
                 <label class="field-label">Действует до (необязательно)</label>
-                <input type="date" class="field-input" id="cf-expires" />
+                <input type="date" class="field-input" id="cf-expires" min="${localTodayIso(0)}" />
               </div>
               <button type="submit" class="btn btn-primary btn-block" id="cf-submit-btn">Подарить купон</button>
             </form>
@@ -819,7 +875,11 @@
                               <div class="letter-card-meta">
                                 ${
                                   l.is_sender
-                                    ? `Отправлено · откроется ${esc(l.open_date_label)}`
+                                    ? l.status === "opened"
+                                      ? `Отправлено · прочитано партнёром`
+                                      : l.status === "ready"
+                                        ? `Отправлено · ждёт открытия (${esc(l.open_date_label)})`
+                                        : `Отправлено · откроется ${esc(l.open_date_label)}`
                                     : `От ${esc(l.sender_name)} · ${l.status === "sealed" ? `откроется ${esc(l.open_date_label)}` : `открыто ${esc(l.open_date_label)}`}`
                                 }
                               </div>
@@ -889,9 +949,8 @@
           });
 
           root.querySelectorAll("[data-del-letter]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
-              const lid = Number(btn.getAttribute("data-del-letter"));
-              btn.disabled = true;
+            const lid = Number(btn.getAttribute("data-del-letter"));
+            bindTwoTapDelete(btn, haptic, async () => {
               try {
                 await api.deleteLetter(lid);
                 haptic("notify", "success");
@@ -900,7 +959,7 @@
                 await loadMailbox();
               } catch (err) {
                 showToast(err.message);
-                btn.disabled = false;
+                throw err;
               }
             });
           });
@@ -1132,6 +1191,11 @@
                                 История (${(b.entries || []).length})
                               </button>
                               ${
+                                b.can_manage && !b.is_broken
+                                  ? `<button type="button" class="icon-btn-sm" data-edit-piggy="${b.id}" aria-label="Изменить">${icons.edit}</button>`
+                                  : ""
+                              }
+                              ${
                                 b.can_manage
                                   ? `<button type="button" class="icon-btn-sm danger" data-del-piggy="${b.id}" aria-label="Удалить">${icons.trash}</button>`
                                   : ""
@@ -1199,10 +1263,20 @@
             });
           });
 
+          root.querySelectorAll("[data-edit-piggy]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const bid = Number(btn.getAttribute("data-edit-piggy"));
+              const bank = allBanks.find((x) => x.id === bid);
+              if (bank) {
+                haptic("select");
+                openEditPiggyForm(bank);
+              }
+            });
+          });
+
           root.querySelectorAll("[data-del-piggy]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
-              const bid = Number(btn.getAttribute("data-del-piggy"));
-              btn.disabled = true;
+            const bid = Number(btn.getAttribute("data-del-piggy"));
+            bindTwoTapDelete(btn, haptic, async () => {
               try {
                 await api.deletePiggyBank(bid);
                 haptic("notify", "success");
@@ -1211,9 +1285,103 @@
                 await loadPiggy();
               } catch (err) {
                 showToast(err.message);
-                btn.disabled = false;
+                throw err;
               }
             });
+          });
+        }
+
+        function openEditPiggyForm(bank) {
+          let selColor = bank.color_theme || "rose";
+          let selIcon = bank.icon_key || "piggy";
+
+          root.innerHTML = `
+            <div class="extras-subform-head">
+              <button type="button" class="btn btn-soft btn-sm" id="btn-edit-piggy-back">${icons.chevronLeft}<span>К копилкам</span></button>
+              <span class="extras-subform-title">Редактировать копилку</span>
+            </div>
+
+            <form id="piggy-edit-form">
+              <div class="field">
+                <label class="field-label">Название</label>
+                <input type="text" class="field-input" id="pe-title" maxlength="160" required value="${esc(bank.title)}" />
+              </div>
+              <div class="field">
+                <label class="field-label">Целевая сумма (${esc(bank.currency_symbol)})</label>
+                <input type="number" class="field-input" id="pe-target" min="1" step="0.01" required value="${esc(bank.target_amount)}" />
+              </div>
+              <div class="field">
+                <label class="field-label">Заметка</label>
+                <input type="text" class="field-input" id="pe-note" maxlength="400" value="${esc(bank.note || "")}" placeholder="Детали мечты..." />
+              </div>
+              <div class="field">
+                <label class="field-label">Цвет копилки</label>
+                <div class="extras-color-row">
+                  ${COUPON_COLORS.map(
+                    (c) => `
+                    <button type="button" class="extras-swatch-btn ${selColor === c.id ? "selected" : ""}" data-pe-color="${c.id}" style="background:${c.bg};border-color:${c.accent};" title="${c.label}">
+                      <span style="background:${c.accent};"></span>
+                    </button>`
+                  ).join("")}
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">Символ цели</label>
+                <div class="extras-icon-row">
+                  ${PIGGY_ICONS.map(
+                    (ic) => `
+                    <button type="button" class="extras-icon-pick ${selIcon === ic.id ? "selected" : ""}" data-pe-icon="${ic.id}" title="${ic.label}">
+                      ${extraSvg(ic.id)}
+                    </button>`
+                  ).join("")}
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block" id="pe-submit-btn">Сохранить изменения</button>
+            </form>
+          `;
+
+          root.querySelector("#btn-edit-piggy-back").addEventListener("click", () => {
+            haptic("select");
+            renderPiggyList();
+          });
+          root.querySelectorAll("[data-pe-color]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              haptic("select");
+              selColor = btn.getAttribute("data-pe-color");
+              root.querySelectorAll("[data-pe-color]").forEach((b) => b.classList.toggle("selected", b === btn));
+            });
+          });
+          root.querySelectorAll("[data-pe-icon]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              haptic("select");
+              selIcon = btn.getAttribute("data-pe-icon");
+              root.querySelectorAll("[data-pe-icon]").forEach((b) => b.classList.toggle("selected", b === btn));
+            });
+          });
+          root.querySelector("#piggy-edit-form").addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            const submitBtn = root.querySelector("#pe-submit-btn");
+            const title = (root.querySelector("#pe-title").value || "").trim();
+            const target = Number(root.querySelector("#pe-target").value);
+            if (!title || !(target > 0)) return;
+            submitBtn.disabled = true;
+            try {
+              await api.updatePiggyBank(bank.id, {
+                title,
+                target_amount: target,
+                note: (root.querySelector("#pe-note").value || "").trim(),
+                icon_key: selIcon,
+                color_theme: selColor,
+              });
+              haptic("notify", "success");
+              showToast("Копилка обновлена");
+              if (onExtrasUpdated) onExtrasUpdated();
+              await loadPiggy();
+            } catch (err) {
+              haptic("notify", "error");
+              showToast(err.message);
+              submitBtn.disabled = false;
+            }
           });
         }
 
@@ -1417,7 +1585,8 @@
             btn.addEventListener("click", () => {
               haptic("select");
               const cur = Number(root.querySelector("#pc-amount").value || 0);
-              root.querySelector("#pc-amount").value = cur + Number(btn.getAttribute("data-qamt"));
+              const next = Math.round((cur + Number(btn.getAttribute("data-qamt"))) * 100) / 100;
+              root.querySelector("#pc-amount").value = next;
             });
           });
 
@@ -1434,9 +1603,15 @@
                 note: (root.querySelector("#pc-note").value || "").trim() || null,
               });
               if (onExtrasUpdated) onExtrasUpdated();
-              playCoinDropAnimation(res.piggy, amount, direction, res.goal_just_reached, esc, haptic, () =>
-                loadPiggy()
-              );
+              if (direction === "withdraw") {
+                haptic("notify", "success");
+                showToast(`Снято ${formatMoney(amount, res.piggy.currency_symbol)} из копилки`);
+                await loadPiggy();
+              } else {
+                playCoinDropAnimation(res.piggy, amount, res.goal_just_reached, esc, haptic, () =>
+                  loadPiggy()
+                );
+              }
             } catch (err) {
               haptic("notify", "error");
               showToast(err.message);

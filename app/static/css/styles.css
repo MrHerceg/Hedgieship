@@ -360,7 +360,14 @@ img {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.header-right-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .header-avatars-btn {
@@ -484,7 +491,8 @@ body.tg-fullscreen .header-actions {
 }
 
 body.tg-fullscreen .header-space-btn {
-  max-width: calc(100% - 50px);
+  max-width: calc(100% - 94px);
+  min-width: 0;
   height: 38px;
   padding: 3px 11px 3px 4px;
   gap: 7px;
@@ -1192,9 +1200,10 @@ body.tg-fullscreen .app-header.hidden + .main-content {
 .pet-stage-top {
   width: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  z-index: 3;
+  gap: 8px;
+  z-index: 5;
 }
 
 .status-pill {
@@ -7936,30 +7945,53 @@ body.tg-fullscreen .m3-ribbon-track {
   50% { opacity: 1; transform: scale(1.25); }
 }
 
-.pet-stage-left-pills {
-  display: inline-flex;
+.pet-meta-row {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
 }
 
-.night-moon-chip {
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: rgba(30, 32, 62, 0.72);
-  border: 1px solid rgba(255, 234, 178, 0.36);
-  color: #ffeab2;
+.pet-meta-row .pet-meta {
+  margin-top: 0;
+}
+
+.pet-night-meta-pill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(6px);
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eceaf9;
+  border: 1px solid #d2cdf0;
+  color: #544d8a;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.pet-night-meta-pill svg {
+  width: 11px;
+  height: 11px;
+}
+
+.pet-stage-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
   flex-shrink: 0;
 }
 
-.night-moon-chip svg {
-  width: 13px;
-  height: 13px;
+.pet-stage-rail .switch-pet-btn {
+  min-width: 98px;
+  justify-content: center;
+}
+
+.pet-stage.is-night:not(.is-awake-brief) .pet-blink-layer {
+  animation: none !important;
+  opacity: 1 !important;
 }
 
 .pet-sleep-zzz {
@@ -8072,23 +8104,33 @@ body.tg-fullscreen .m3-ribbon-track {
   90% { transform: translateY(48px) rotate(240deg); opacity: 0.15; }
 }
 
-/* Pet Speech Bubble (Recent Partner Note) */
+/* Pet Speech Bubble (Auto-hiding floating note, zero layout shift) */
 .pet-speech-bubble {
-  position: relative;
-  z-index: 6;
-  max-width: 88%;
-  margin: 6px auto 0;
-  padding: 7px 12px;
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  width: max-content;
+  max-width: 82%;
+  padding: 7px 13px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   border: 1.5px solid var(--border);
-  box-shadow: 0 6px 16px rgba(60, 35, 50, 0.12);
+  box-shadow: 0 8px 20px rgba(60, 35, 50, 0.15);
   font-size: 12px;
   line-height: 1.3;
   color: var(--text-primary);
   text-align: center;
   backdrop-filter: blur(8px);
-  animation: bubblePopIn 0.32s cubic-bezier(0.34, 1.5, 0.64, 1);
+  transition: opacity 0.26s ease, transform 0.26s ease;
+  animation: bubblePopIn 0.28s cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+
+.pet-speech-bubble.fading-out {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-6px) scale(0.95);
+  pointer-events: none;
 }
 
 .pet-speech-bubble.hidden {
@@ -8102,8 +8144,8 @@ body.tg-fullscreen .m3-ribbon-track {
 }
 
 @keyframes bubblePopIn {
-  from { opacity: 0; transform: translateY(6px) scale(0.9); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.92); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 
 /* Pet Mini-Action Reaction Keyframes */
@@ -8643,6 +8685,15 @@ body.tg-fullscreen .m3-ribbon-track {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: transparent;
+}
+
+.icon-btn-sm.is-confirm {
+  width: auto;
+  padding: 0 10px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .extras-subform-head {

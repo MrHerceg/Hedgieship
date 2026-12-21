@@ -265,6 +265,11 @@ async def contribute_piggy_bank(
             )
         signed_amount = -delta
     else:
+        if bank.current_amount + delta > Decimal("9999999999.99"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Превышена максимальная сумма копилки",
+            )
         signed_amount = delta
 
     was_reached = bank.current_amount >= bank.target_amount

@@ -373,7 +373,8 @@ async def interact_with_pet(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     couple = await require_couple(db, current_user)
-    pet = await get_or_create_pet(db, couple.id)
+    # Row-lock Pet to serialize rapid double-taps so partner never gets duplicate Telegram alerts
+    pet = await get_or_create_pet(db, couple.id, for_update=True)
     is_friend = getattr(couple, "space_type", "couple") == "friend"
 
     action_type = body.action_type.strip().lower()
@@ -391,8 +392,9 @@ async def interact_with_pet(
     now_utc = datetime.utcnow()
     cooldown_cutoff = now_utc - timedelta(seconds=PET_INTERACT_COOLDOWN_SECONDS)
     anti_spam_cutoff = now_utc - timedelta(seconds=30)
+    upper_bound = now_utc + timedelta(seconds=5)
 
-    # Check Telegram 10-minute cooldown for this user in this space
+    # Locking current-read (.with_for_update(read=True)) bypasses InnoDB REPEATABLE READ snapshot
     cd_res = await db.execute(
         select(PetInteractionLog.created_at)
         .where(
@@ -400,16 +402,17 @@ async def interact_with_pet(
             PetInteractionLog.actor_user_id == current_user.id,
             PetInteractionLog.notified_partner.is_(True),
             PetInteractionLog.created_at >= cooldown_cutoff,
+            PetInteractionLog.created_at <= upper_bound,
         )
         .order_by(PetInteractionLog.created_at.desc())
         .limit(1)
+        .with_for_update(read=True)
     )
     last_notified_at = cd_res.scalar_one_or_none()
     cooldown_remaining = 0
     if last_notified_at is not None:
-        cooldown_remaining = max(
-            0, int(PET_INTERACT_COOLDOWN_SECONDS - (now_utc - last_notified_at).total_seconds())
-        )
+        elapsed = max(0.0, (now_utc - last_notified_at).total_seconds())
+        cooldown_remaining = max(0, min(PET_INTERACT_COOLDOWN_SECONDS, int(PET_INTERACT_COOLDOWN_SECONDS - elapsed)))
 
     members = await get_space_members(db, couple.id)
     partner = next((m for m in members if m.id != current_user.id), None)
@@ -424,8 +427,10 @@ async def interact_with_pet(
                 PetInteractionLog.couple_id == couple.id,
                 PetInteractionLog.actor_user_id == current_user.id,
                 PetInteractionLog.created_at >= anti_spam_cutoff,
+                PetInteractionLog.created_at <= upper_bound,
             )
             .limit(1)
+            .with_for_update(read=True)
         )
         should_insert = recent_res.scalar_one_or_none() is None
 
@@ -438,8 +443,11 @@ async def interact_with_pet(
                 action_type=action_type,
                 message_text=bubble_text,
                 notified_partner=should_notify,
+                created_at=now_utc,
             )
         )
+        await db.commit()
+    else:
         await db.commit()
 
     if should_notify and partner is not None:

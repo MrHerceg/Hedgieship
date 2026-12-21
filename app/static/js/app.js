@@ -2209,13 +2209,12 @@
         </div>`
       : "";
 
-    const speechBubbleHtml = recentNote
-      ? `
-        <button type="button" class="pet-speech-bubble" id="pet-speech-bubble" title="Нажмите, чтобы скрыть">
-          <span class="pet-speech-who">${esc(recentNote.actor_name)}:</span>
-          <span class="pet-speech-msg">${esc(recentNote.message || "")}</span>
-        </button>`
-      : `<button type="button" class="pet-speech-bubble hidden" id="pet-speech-bubble" title="Нажмите, чтобы скрыть"></button>`;
+    const seenKey = `hedgieship_seen_pet_note_${couple.id}`;
+    const lastSeenNoteId = Number(localStorage.getItem(seenKey) || 0);
+    const hasFreshPartnerNote = Boolean(
+      recentNote && recentNote.from_partner && Number(recentNote.id || 0) > lastSeenNoteId && recentNote.message
+    );
+    const speechBubbleHtml = `<button type="button" class="pet-speech-bubble hidden" id="pet-speech-bubble" title="Нажмите, чтобы скрыть"></button>`;
 
     const nightSkyHtml = isNight
       ? `
@@ -2274,15 +2273,22 @@
         <!-- Shared Pet Card -->
         <div class="card pet-card ${holiday ? "is-holiday" : ""}">
           <div class="pet-header">
-            <div>
+            <div style="min-width:0;">
               <div class="pet-title-row">
                 <h2 class="pet-name" id="pet-name-label">${esc(pet.name)}</h2>
                 <button type="button" class="inline-edit-btn" id="btn-rename-pet" aria-label="Переименовать питомца">
                   ${ICONS.edit}
                 </button>
               </div>
-              <div class="pet-meta" id="pet-meta-label">
-                ${esc(pet.stage_label)} · уровень ${pet.level} · ${esc(pet.species_label)}
+              <div class="pet-meta-row">
+                <span class="pet-meta" id="pet-meta-label">
+                  ${esc(pet.stage_label)} · уровень ${pet.level} · ${esc(pet.species_label)}
+                </span>
+                ${
+                  isNight
+                    ? `<span class="pet-night-meta-pill">${ICONS.moon}<span>Ночь</span></span>`
+                    : ""
+                }
               </div>
             </div>
             <button type="button" class="streak-badge ${pet.streak_days > 0 ? "lit" : ""}" id="pet-streak-badge" aria-label="Открыть календарь огоньков">
@@ -2300,31 +2306,18 @@
             ${holidayConfettiHtml}
             ${roomDecorHtml}
             <div class="pet-stage-top">
-              <div class="pet-stage-left-pills">
-                <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
-                  <span class="status-dot"></span>
-                  <span id="pet-status-text">${esc(pet.status_label)}</span>
-                </div>
-                ${isNight ? `<span class="night-moon-chip" aria-label="Ночной режим">${ICONS.moon}</span>` : ""}
+              <div class="status-pill ${esc(pet.status_key)}" id="pet-status-pill">
+                <span class="status-dot"></span>
+                <span id="pet-status-text">${esc(pet.status_label)}</span>
               </div>
-              <div class="pet-stage-actions">
-                <button
-                  type="button"
-                  class="stage-icon-btn ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "has-badge" : ""}"
-                  id="btn-open-quests-top"
-                  aria-label="Задания для питомца"
-                >
-                  ${ICONS.trophy}
-                  <span class="stage-action-badge ${state.questsSummary && state.questsSummary.claimable_count > 0 ? "" : "hidden"}" id="quests-top-badge">
-                    ${state.questsSummary ? state.questsSummary.claimable_count : 0}
-                  </span>
-                </button>
-                <button type="button" class="stage-icon-btn" id="btn-open-wardrobe-top" aria-label="Гардероб и комната питомца">
-                  ${ICONS.hanger}
-                </button>
+              <div class="pet-stage-rail">
                 <button type="button" class="switch-pet-btn" id="btn-switch-pet">
                   ${ICONS.palette}
                   <span>Образ</span>
+                </button>
+                <button type="button" class="switch-pet-btn" id="btn-open-wardrobe-top" aria-label="Гардероб и комната питомца">
+                  ${ICONS.hanger}
+                  <span>Гардероб</span>
                 </button>
               </div>
             </div>
@@ -2588,8 +2581,16 @@
     if (speechBubble) {
       speechBubble.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        speechBubble.classList.add("hidden");
+        hidePetSpeechBubble(true);
       });
+    }
+    if (hasFreshPartnerNote && recentNote) {
+      try {
+        localStorage.setItem(seenKey, String(recentNote.id));
+      } catch (_) {
+        // Ignore storage quota errors
+      }
+      showPetSpeechBubble(recentNote.actor_name, recentNote.message, 5500);
     }
 
     els.main.querySelectorAll("[data-pet-interact]").forEach((btn) => {
@@ -2672,6 +2673,38 @@
   let petBounceResetTimer = null;
   let petWakeTimer = null;
   let petReactionTimer = null;
+  let petBubbleFadeTimer = null;
+  let petBubbleHideTimer = null;
+
+  function hidePetSpeechBubble(immediate = false) {
+    clearTimeout(petBubbleFadeTimer);
+    clearTimeout(petBubbleHideTimer);
+    const bubble = document.getElementById("pet-speech-bubble");
+    if (!bubble) return;
+    if (immediate) {
+      bubble.classList.remove("fading-out");
+      bubble.classList.add("hidden");
+      return;
+    }
+    bubble.classList.add("fading-out");
+    petBubbleHideTimer = setTimeout(() => {
+      const b = document.getElementById("pet-speech-bubble");
+      if (b) {
+        b.classList.remove("fading-out");
+        b.classList.add("hidden");
+      }
+    }, 280);
+  }
+
+  function showPetSpeechBubble(actorName, message, durationMs = 4200) {
+    const bubble = document.getElementById("pet-speech-bubble");
+    if (!bubble || !message) return;
+    clearTimeout(petBubbleFadeTimer);
+    clearTimeout(petBubbleHideTimer);
+    bubble.classList.remove("fading-out", "hidden");
+    bubble.innerHTML = `<span class="pet-speech-who">${esc(actorName)}:</span> <span class="pet-speech-msg">${esc(message)}</span>`;
+    petBubbleFadeTimer = setTimeout(() => hidePetSpeechBubble(false), durationMs);
+  }
 
   function wakePetBriefly() {
     const stage = document.getElementById("pet-tap-stage");
@@ -2717,10 +2750,8 @@
     if (btnEl) btnEl.classList.add("is-sending");
     try {
       const res = await API.interactWithPet(actionType, null);
-      const bubble = document.getElementById("pet-speech-bubble");
-      if (bubble && res.bubble_text) {
-        bubble.innerHTML = `<span class="pet-speech-who">${esc(res.actor_name)}:</span> <span class="pet-speech-msg">${esc(res.bubble_text)}</span>`;
-        bubble.classList.remove("hidden");
+      if (res.bubble_text) {
+        showPetSpeechBubble(res.actor_name, res.bubble_text, 4000);
       }
       if (res.notified_partner) {
         haptic("notify", "success");
@@ -2741,6 +2772,8 @@
   function handlePetTap(ev) {
     if (
       ev.target.closest("#btn-switch-pet") ||
+      ev.target.closest("#btn-open-wardrobe-top") ||
+      ev.target.closest(".pet-stage-rail") ||
       ev.target.closest(".pet-stage-actions") ||
       ev.target.closest("#pet-speech-bubble")
     ) {
