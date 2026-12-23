@@ -101,16 +101,14 @@
   // =========================================================================
   const ACCESSORY_SVGS = {
     // -------------------- HEAD (10) --------------------
-    silk_bow: `
-      <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M58 40 C42 20, 14 20, 16 42 C18 60, 42 58, 58 46 Z" fill="#F29EB8" stroke="#6E4452" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M62 40 C78 20, 106 20, 104 42 C102 60, 78 58, 62 46 Z" fill="#F29EB8" stroke="#6E4452" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M24 38 C32 34, 44 37, 50 42" stroke="#FFD6E4" stroke-width="3" stroke-linecap="round"/>
-        <path d="M96 38 C88 34, 76 37, 70 42" stroke="#FFD6E4" stroke-width="3" stroke-linecap="round"/>
-        <path d="M53 46 L42 68 L54 63 L58 49" fill="#E382A1" stroke="#6E4452" stroke-width="2.8" stroke-linejoin="round"/>
-        <path d="M67 46 L78 68 L66 63 L62 49" fill="#E382A1" stroke="#6E4452" stroke-width="2.8" stroke-linejoin="round"/>
-        <rect x="51" y="32" width="18" height="20" rx="8" fill="#E37C9C" stroke="#6E4452" stroke-width="3.2"/>
-        <ellipse cx="57" cy="39" rx="3" ry="4" fill="#FFCCE0"/>
+    sprout_leaf: `
+      <svg viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M60 72 C60 56, 60 44, 60 36" stroke="#5D8C57" stroke-width="4.4" stroke-linecap="round"/>
+        <path d="M59 42 C46 22, 22 22, 22 39 C22 54, 46 56, 59 45 Z" fill="#92C97D" stroke="#486E43" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M61 40 C74 18, 98 18, 98 35 C98 50, 74 52, 61 43 Z" fill="#A6D990" stroke="#486E43" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M31 38 C40 37, 49 39, 55 43" stroke="#68995C" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M89 35 C80 34, 71 37, 65 41" stroke="#68995C" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="84" cy="27" r="3.4" fill="#E3F7FF" stroke="#5A8EA3" stroke-width="1.6"/>
       </svg>`,
 
     flower_crown: `
@@ -312,100 +310,175 @@
         <path d="M16 19 C24 16, 36 16, 46 20 M104 19 C96 16, 84 16, 74 20" stroke="#F5C967" stroke-width="2.2" stroke-linecap="round"/>
       </svg>`,
 
-    // -------------------- NECK (10) --------------------
-    red_bowtie: `
-      <svg viewBox="0 0 120 60" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M56 30 L24 12 C18 22, 18 38, 24 48 L56 34 Z" fill="#E3657B" stroke="#6E2E3B" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M64 30 L96 12 C102 22, 102 38, 96 48 L64 34 Z" fill="#E3657B" stroke="#6E2E3B" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M29 26 H44 M76 26 H91" stroke="#F8A8B6" stroke-width="2.6" stroke-linecap="round"/>
-        <rect x="51" y="20" width="18" height="22" rx="7" fill="#C94B63" stroke="#6E2E3B" stroke-width="3.2"/>
+    // -------------------- AURA / WINGS / FLOATING COMPANIONS (10) --------------------
+    floating_hearts: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1">
+          <path d="M36 74 C27 67, 22 61, 22 55 C22 50, 26 47, 30 49 C33 50, 35 52, 36 54 C37 52, 39 50, 42 49 C46 47, 50 50, 50 55 C50 61, 45 67, 36 74 Z" fill="#F6A2BD" stroke="#7D4357" stroke-width="2.6" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-bob a2">
+          <path d="M186 64 C178 58, 174 53, 174 48 C174 44, 177 41, 181 43 C183 44, 185 46, 186 47 C187 46, 189 44, 191 43 C195 41, 198 44, 198 48 C198 53, 194 58, 186 64 Z" fill="#F9B8CE" stroke="#7D4357" stroke-width="2.4" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-bob a3">
+          <path d="M26 132 C20 127, 17 123, 17 119 C17 116, 20 114, 22 115 C24 116, 25 117, 26 118 C27 117, 28 116, 30 115 C32 114, 35 116, 35 119 C35 123, 32 127, 26 132 Z" fill="#FFD1DF" stroke="#8C4F63" stroke-width="2.2" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-bob a2">
+          <path d="M194 128 C187 122, 183 117, 183 113 C183 109, 186 107, 189 108 C191 109, 193 111, 194 112 C195 111, 197 109, 199 108 C202 107, 205 109, 205 113 C205 117, 201 122, 194 128 Z" fill="#F294B2" stroke="#7D4357" stroke-width="2.4" stroke-linejoin="round"/>
+        </g>
+        <circle cx="48" cy="36" r="3" fill="#FFD9E6"/>
+        <circle cx="172" cy="96" r="2.6" fill="#FFD9E6"/>
       </svg>`,
 
-    knitted_scarf: `
-      <svg viewBox="0 0 120 74" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 18 C36 28, 84 28, 104 18 C108 28, 106 38, 96 42 C74 49, 46 49, 24 42 C14 38, 12 28, 16 18 Z" fill="#7FB8A0" stroke="#416354" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M26 26 Q60 35 94 26" stroke="#D9F0E6" stroke-width="3.2" stroke-linecap="round"/>
-        <path d="M72 38 L88 36 L94 66 L74 68 Z" fill="#6AA88E" stroke="#416354" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M74 52 H91 M77 67 V72 M83 67 V72 M89 67 V72" stroke="#D9F0E6" stroke-width="2.6" stroke-linecap="round"/>
+    angel_wings: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-wing-l">
+          <path d="M74 118 C48 92, 16 88, 12 108 C8 122, 22 130, 34 128 C20 135, 16 149, 28 154 C38 158, 52 152, 60 146 C50 156, 52 166, 64 166 C74 166, 82 154, 84 140 Z" fill="#FFFDF9" stroke="#8A7680" stroke-width="3.2" stroke-linejoin="round"/>
+          <path d="M32 112 C46 112, 60 118, 70 128 M34 139 C46 138, 58 138, 68 142" stroke="#E8DCE2" stroke-width="2.6" stroke-linecap="round"/>
+        </g>
+        <g class="aura-wing-r">
+          <path d="M146 118 C172 92, 204 88, 208 108 C212 122, 198 130, 186 128 C200 135, 204 149, 192 154 C182 158, 168 152, 160 146 C170 156, 168 166, 156 166 C146 166, 138 154, 136 140 Z" fill="#FFFDF9" stroke="#8A7680" stroke-width="3.2" stroke-linejoin="round"/>
+          <path d="M188 112 C174 112, 160 118, 150 128 M186 139 C174 138, 162 138, 152 142" stroke="#E8DCE2" stroke-width="2.6" stroke-linecap="round"/>
+        </g>
       </svg>`,
 
-    heart_locket: `
-      <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M20 14 C36 34, 84 34, 100 14" stroke="#D9A84E" stroke-width="3.8" stroke-linecap="round"/>
-        <circle cx="60" cy="30" r="3.2" fill="#D9A84E"/>
-        <path d="M60 62 C47 52, 40 44, 40 36 C40 29, 46 25, 52 27 C56 28, 59 31, 60 34 C61 31, 64 28, 68 27 C74 25, 80 29, 80 36 C80 44, 73 52, 60 62 Z" fill="#F291AC" stroke="#7A3C4F" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M49 34 C49 31, 53 30, 55 32" stroke="#FFE0EA" stroke-width="2.8" stroke-linecap="round"/>
+    butterfly_duo: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1" transform="translate(30 56) rotate(-14)">
+          <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
+          <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
+          <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
+          <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
+          <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#6E4452"/>
+          <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#6E4452" stroke-width="1.8" stroke-linecap="round"/>
+        </g>
+        <g class="aura-bob a2" transform="translate(188 86) rotate(16)">
+          <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
+          <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
+          <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
+          <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
+          <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#534273"/>
+          <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#534273" stroke-width="1.8" stroke-linecap="round"/>
+        </g>
+        <path d="M22 92 Q28 84 36 88" stroke="#E6B2C3" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/>
+        <path d="M180 116 Q188 112 194 118" stroke="#C5B5E8" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/>
       </svg>`,
 
-    pearl_necklace: `
-      <svg viewBox="0 0 120 62" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 16 C34 44, 86 44, 104 16" stroke="#C9BCC4" stroke-width="2.6" stroke-linecap="round"/>
-        <circle cx="20" cy="21" r="6" fill="#FFFDFB" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="31" cy="30" r="6.3" fill="#FFF9FC" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="45" cy="36" r="6.8" fill="#FFFDFB" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="60" cy="38" r="7.4" fill="#FFF9FC" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="75" cy="36" r="6.8" fill="#FFFDFB" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="89" cy="30" r="6.3" fill="#FFF9FC" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="100" cy="21" r="6" fill="#FFFDFB" stroke="#8A7A84" stroke-width="2.2"/>
-        <circle cx="58" cy="35" r="2" fill="#FFFFFF"/>
+    sparkle_aura: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-twinkle a1">
+          <path d="M36 46 L40 58 L52 62 L40 66 L36 78 L32 66 L20 62 L32 58 Z" fill="#FFE285" stroke="#B5842A" stroke-width="2.2" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-twinkle a2">
+          <path d="M186 52 L189 61 L198 64 L189 67 L186 76 L183 67 L174 64 L183 61 Z" fill="#FFF3B8" stroke="#B5842A" stroke-width="2" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-twinkle a3">
+          <path d="M26 138 L29 146 L37 149 L29 152 L26 160 L23 152 L15 149 L23 146 Z" fill="#FFE285" stroke="#B5842A" stroke-width="2" stroke-linejoin="round"/>
+        </g>
+        <g class="aura-twinkle a1">
+          <path d="M192 132 L196 143 L207 147 L196 151 L192 162 L188 151 L177 147 L188 143 Z" fill="#FFE285" stroke="#B5842A" stroke-width="2.2" stroke-linejoin="round"/>
+        </g>
+        <circle cx="52" cy="102" r="3.5" fill="#FFF4C2"/>
+        <circle cx="174" cy="108" r="3.2" fill="#FFF4C2"/>
+        <circle cx="66" cy="30" r="3" fill="#FFE285"/>
+        <circle cx="158" cy="32" r="3.5" fill="#FFE285"/>
       </svg>`,
 
-    bell_collar: `
-      <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M18 18 C40 34, 80 34, 102 18 C105 26, 102 32, 95 36 C74 44, 46 44, 25 36 C18 32, 15 26, 18 18 Z" fill="#DF6B82" stroke="#6E3340" stroke-width="3.2" stroke-linejoin="round"/>
-        <circle cx="60" cy="48" r="13" fill="#F8CF62" stroke="#7A5A20" stroke-width="3.2"/>
-        <path d="M49 51 H71" stroke="#7A5A20" stroke-width="2.6"/>
-        <circle cx="60" cy="51" r="2.8" fill="#7A5A20"/>
-        <path d="M54 41 A7 7 0 0 1 62 39" stroke="#FFF6D1" stroke-width="2.6" stroke-linecap="round"/>
+    fairy_wings: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-wing-l">
+          <path d="M78 118 C46 72, 12 72, 14 102 C16 124, 44 134, 74 130 Z" fill="rgba(208,192,248,0.78)" stroke="#6B5699" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M76 132 C42 132, 22 150, 32 166 C42 180, 68 164, 80 144 Z" fill="rgba(246,192,216,0.78)" stroke="#7E506A" stroke-width="2.8" stroke-linejoin="round"/>
+          <circle cx="38" cy="104" r="6" fill="#FFF8FF" opacity="0.72"/>
+          <circle cx="48" cy="152" r="4.5" fill="#FFF8FF" opacity="0.72"/>
+        </g>
+        <g class="aura-wing-r">
+          <path d="M142 118 C174 72, 208 72, 206 102 C204 124, 176 134, 146 130 Z" fill="rgba(208,192,248,0.78)" stroke="#6B5699" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M144 132 C178 132, 198 150, 188 166 C178 180, 152 164, 140 144 Z" fill="rgba(246,192,216,0.78)" stroke="#7E506A" stroke-width="2.8" stroke-linejoin="round"/>
+          <circle cx="182" cy="104" r="6" fill="#FFF8FF" opacity="0.72"/>
+          <circle cx="172" cy="152" r="4.5" fill="#FFF8FF" opacity="0.72"/>
+        </g>
       </svg>`,
 
-    berry_bandana: `
-      <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 14 C40 24, 80 24, 104 14 L64 66 C62 69, 58 69, 56 66 Z" fill="#E37C95" stroke="#6C3645" stroke-width="3.2" stroke-linejoin="round"/>
-        <circle cx="44" cy="32" r="3.4" fill="#FFF5F7"/>
-        <circle cx="60" cy="36" r="3.8" fill="#FFF5F7"/>
-        <circle cx="76" cy="32" r="3.4" fill="#FFF5F7"/>
-        <circle cx="52" cy="47" r="3.2" fill="#FFF5F7"/>
-        <circle cx="68" cy="47" r="3.2" fill="#FFF5F7"/>
-        <circle cx="60" cy="57" r="2.8" fill="#FFF5F7"/>
+    petal_swirl: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1">
+          <path d="M24 64 C28 50, 44 50, 46 64 C40 72, 28 72, 24 64 Z" transform="rotate(-24 35 62)" fill="#F9B8CC" stroke="#854B5F" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a2">
+          <path d="M174 48 C178 36, 192 36, 194 48 C188 56, 178 56, 174 48 Z" transform="rotate(28 184 46)" fill="#FCD4E0" stroke="#854B5F" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a3">
+          <path d="M18 128 C22 116, 36 116, 38 128 C32 136, 22 136, 18 128 Z" transform="rotate(18 28 126)" fill="#F8C0D2" stroke="#854B5F" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a1">
+          <path d="M180 116 C184 102, 200 102, 202 116 C196 124, 184 124, 180 116 Z" transform="rotate(-32 191 114)" fill="#F9B8CC" stroke="#854B5F" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a2">
+          <path d="M164 168 C168 158, 180 158, 182 168 C176 174, 168 174, 164 168 Z" transform="rotate(14 173 166)" fill="#FFE0EA" stroke="#854B5F" stroke-width="2"/>
+        </g>
+        <circle cx="44" cy="96" r="3" fill="#FFD1E0"/>
+        <circle cx="172" cy="84" r="3" fill="#FFD1E0"/>
       </svg>`,
 
-    striped_tie: `
-      <svg viewBox="0 0 120 78" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M22 14 C40 22, 80 22, 98 14" stroke="#4D668E" stroke-width="5.5" stroke-linecap="round"/>
-        <path d="M52 24 L68 24 L74 58 L60 72 L46 58 Z" fill="#5D80B8" stroke="#34496B" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M50 36 L69 29 M48 48 L71 40 M49 59 L72 51" stroke="#F5D782" stroke-width="3.4" stroke-linecap="round"/>
-        <path d="M49 14 H71 L66 26 H54 Z" fill="#4B6CA3" stroke="#34496B" stroke-width="3" stroke-linejoin="round"/>
+    tiny_bird: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1" transform="translate(178 68)">
+          <path d="M18 6 L28 0 L24 11 Z" fill="#9BC8ED" stroke="#466580" stroke-width="2.2" stroke-linejoin="round"/>
+          <ellipse cx="0" cy="4" rx="18" ry="15" fill="#B5DBFA" stroke="#466580" stroke-width="2.6"/>
+          <ellipse cx="-2" cy="9" rx="11" ry="8" fill="#EBF6FF"/>
+          <path d="M2 2 C10 -2, 16 4, 11 11 C6 13, 0 9, 2 2 Z" fill="#8EBAE0" stroke="#466580" stroke-width="2"/>
+          <polygon points="-17,3 -25,6 -16,9" fill="#F5BA54" stroke="#7A561E" stroke-width="2" stroke-linejoin="round"/>
+          <circle cx="-9" cy="0" r="2.6" fill="#3B2E36"/>
+          <circle cx="-9.8" cy="-0.8" r="0.9" fill="#FFFFFF"/>
+          <ellipse cx="-6" cy="5" rx="3.2" ry="1.8" fill="#F5A6BC" opacity="0.7"/>
+          <path d="M-2 -11 C-4 -16, 1 -17, 3 -12" stroke="#466580" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <path d="M150 56 C146 53, 144 50, 146 48 C147 47, 149 48, 150 49 C151 48, 153 47, 154 48 C156 50, 154 53, 150 56 Z" fill="#F49CB8"/>
       </svg>`,
 
-    flower_lei: `
-      <svg viewBox="0 0 120 68" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 14 C34 46, 86 46, 104 14" stroke="#6FA36E" stroke-width="6" stroke-linecap="round"/>
-        <circle cx="24" cy="24" r="9" fill="#F9B5C9" stroke="#6E4452" stroke-width="2.4"/><circle cx="24" cy="24" r="3.2" fill="#FBE082"/>
-        <circle cx="42" cy="36" r="9.5" fill="#FFF7FA" stroke="#6E4452" stroke-width="2.4"/><circle cx="42" cy="36" r="3.5" fill="#F7C268"/>
-        <circle cx="60" cy="41" r="10" fill="#FCE08D" stroke="#7A5E2B" stroke-width="2.4"/><circle cx="60" cy="41" r="3.6" fill="#E88CA5"/>
-        <circle cx="78" cy="36" r="9.5" fill="#C9B8F2" stroke="#5A4B7C" stroke-width="2.4"/><circle cx="78" cy="36" r="3.5" fill="#FBE082"/>
-        <circle cx="96" cy="24" r="9" fill="#F9B5C9" stroke="#6E4452" stroke-width="2.4"/><circle cx="96" cy="24" r="3.2" fill="#FBE082"/>
+    rainbow_arc: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22 146 A88 88 0 0 1 198 146" stroke="#F6A6BC" stroke-width="11" stroke-linecap="round" opacity="0.88"/>
+        <path d="M33 146 A77 77 0 0 1 187 146" stroke="#FBD196" stroke-width="11" stroke-linecap="round" opacity="0.88"/>
+        <path d="M44 146 A66 66 0 0 1 176 146" stroke="#B7E4C7" stroke-width="11" stroke-linecap="round" opacity="0.88"/>
+        <path d="M55 146 A55 55 0 0 1 165 146" stroke="#B5D4F8" stroke-width="10" stroke-linecap="round" opacity="0.88"/>
+        <path d="M12 154 C12 144, 22 140, 29 144 C33 136, 46 136, 50 145 C58 144, 62 154, 56 160 H18 C12 160, 12 157, 12 154 Z" fill="#FFFDFB" stroke="#9B8D98" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M164 154 C164 144, 174 140, 181 144 C185 136, 198 136, 202 145 C210 144, 214 154, 208 160 H170 C164 160, 164 157, 164 154 Z" fill="#FFFDFB" stroke="#9B8D98" stroke-width="2.4" stroke-linejoin="round"/>
       </svg>`,
 
-    star_cape: `
-      <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M24 18 C46 28, 74 28, 96 18 L110 62 C84 70, 36 70, 10 62 Z" fill="#5D599C" stroke="#34305E" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M24 18 C46 28, 74 28, 96 18" stroke="#F4CF6C" stroke-width="4.5" stroke-linecap="round"/>
-        <circle cx="60" cy="26" r="6" fill="#F4CF6C" stroke="#34305E" stroke-width="2.4"/>
-        <path d="M36 42 L38 47 L43 48 L39 51 L40 56 L36 53 L32 56 L33 51 L29 48 L34 47 Z" fill="#FFE694"/>
-        <path d="M84 42 L86 47 L91 48 L87 51 L88 56 L84 53 L80 56 L81 51 L77 48 L82 47 Z" fill="#FFE694"/>
-        <circle cx="60" cy="51" r="3" fill="#FFE694"/>
+    floating_lanterns: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-twinkle a1">
+          <circle cx="32" cy="64" r="14" fill="#FFE699" opacity="0.38"/>
+          <circle cx="32" cy="64" r="7" fill="#FFF5C4" stroke="#B5862A" stroke-width="2"/>
+        </g>
+        <g class="aura-twinkle a2">
+          <circle cx="188" cy="76" r="15" fill="#FFD1DC" opacity="0.4"/>
+          <circle cx="188" cy="76" r="7.5" fill="#FFEAF0" stroke="#9E566B" stroke-width="2"/>
+        </g>
+        <g class="aura-twinkle a3">
+          <circle cx="24" cy="138" r="12" fill="#C9F0DD" opacity="0.42"/>
+          <circle cx="24" cy="138" r="6" fill="#E8FAF1" stroke="#4D8067" stroke-width="2"/>
+        </g>
+        <g class="aura-twinkle a1">
+          <circle cx="194" cy="144" r="13" fill="#FFE699" opacity="0.38"/>
+          <circle cx="194" cy="144" r="6.5" fill="#FFF5C4" stroke="#B5862A" stroke-width="2"/>
+        </g>
+        <circle cx="52" cy="36" r="4" fill="#FFF3B8"/>
+        <circle cx="170" cy="40" r="3.5" fill="#FFE0EC"/>
       </svg>`,
 
-    royal_cape: `
-      <svg viewBox="0 0 120 78" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M22 18 C45 28, 75 28, 98 18 L112 64 C86 73, 34 73, 8 64 Z" fill="#C44D67" stroke="#5E2332" stroke-width="3.2" stroke-linejoin="round"/>
-        <path d="M20 18 C45 30, 75 30, 100 18 C102 25, 98 32, 92 34 C72 40, 48 40, 28 34 C22 32, 18 25, 20 18 Z" fill="#FFFDFB" stroke="#5E4D52" stroke-width="3"/>
-        <circle cx="38" cy="28" r="2.3" fill="#4A3E43"/>
-        <circle cx="60" cy="31" r="2.3" fill="#4A3E43"/>
-        <circle cx="82" cy="28" r="2.3" fill="#4A3E43"/>
-        <circle cx="60" cy="23" r="6.5" fill="#F4C756" stroke="#5E2332" stroke-width="2.4"/>
+    galaxy_halo: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="110" cy="108" r="88" stroke="#D5C8F5" stroke-width="3.2" stroke-dasharray="10 8" opacity="0.8"/>
+        <ellipse cx="110" cy="110" rx="98" ry="42" transform="rotate(-16 110 110)" stroke="#F4D58D" stroke-width="3" opacity="0.72"/>
+        <path d="M36 42 A14 14 0 1 0 54 60 A10.5 10.5 0 1 1 36 42 Z" fill="#FFE48F" stroke="#9E762A" stroke-width="2.2" stroke-linejoin="round"/>
+        <g transform="translate(182 54) rotate(-18)">
+          <circle cx="0" cy="0" r="11" fill="#C9B4F2" stroke="#5B4882" stroke-width="2.4"/>
+          <ellipse cx="0" cy="0" rx="19" ry="5.5" stroke="#F6CF72" stroke-width="2.4"/>
+        </g>
+        <path d="M188 136 L191 143 L198 145 L191 147 L188 154 L185 147 L178 145 L185 143 Z" fill="#FFE694"/>
+        <path d="M28 136 L30 142 L36 144 L30 146 L28 152 L26 146 L20 144 L26 142 Z" fill="#FFE694"/>
       </svg>`,
 
     // -------------------- SPECIAL HOLIDAY PARTY HAT --------------------
@@ -545,11 +618,24 @@
       </svg>`,
   };
 
+  const BACK_AURA_KEYS = new Set(["angel_wings", "fairy_wings", "rainbow_arc", "galaxy_halo"]);
+
   function getItemSvg(key) {
     return ACCESSORY_SVGS[key] || DECOR_SVGS[key] || "";
   }
 
-  // Render equipped head/eyes/neck + holiday hat + sleep Zzz inside .pet-tap-rig
+  // Render wings / rainbow / galaxy behind the pet sprite (z-index 1)
+  function renderPetBackAuraHtml(pet, overrideEquipped) {
+    if (!pet) return "";
+    const eq = overrideEquipped || pet.wardrobe || {};
+    const auraKey = eq.aura;
+    if (!auraKey || auraKey === "none" || !BACK_AURA_KEYS.has(auraKey) || !ACCESSORY_SVGS[auraKey]) {
+      return "";
+    }
+    return `<div class="pet-aura-layer is-back" data-acc-slot="aura" data-acc-key="${auraKey}" aria-hidden="true">${ACCESSORY_SVGS[auraKey]}</div>`;
+  }
+
+  // Render equipped eyes/head + front side-auras + holiday hat + sleep Zzz in front of the pet sprite
   function renderPetAccessoriesHtml(pet, overrideEquipped) {
     if (!pet) return "";
     const eq = overrideEquipped || pet.wardrobe || {};
@@ -557,20 +643,25 @@
     const stage = pet.display_stage || pet.stage || "baby";
 
     const layers = [];
-    const order = ["neck", "eyes", "head"];
-    for (const slot of order) {
+    for (const slot of ["eyes", "head"]) {
       const key = eq[slot];
       if (!key || key === "none" || !ACCESSORY_SVGS[key]) continue;
       const a = getAnchor(species, stage, slot);
-      const isCape = key === "star_cape" || key === "royal_cape";
       layers.push(`
         <div
-          class="pet-acc-layer slot-${slot}${isCape ? " is-cape" : ""}"
+          class="pet-acc-layer slot-${slot}"
           style="left:${a.x}%;top:${a.y}%;width:${a.w}%;"
           data-acc-slot="${slot}"
           data-acc-key="${key}"
           aria-hidden="true"
         >${ACCESSORY_SVGS[key]}</div>
+      `);
+    }
+
+    const auraKey = eq.aura;
+    if (auraKey && auraKey !== "none" && !BACK_AURA_KEYS.has(auraKey) && ACCESSORY_SVGS[auraKey]) {
+      layers.push(`
+        <div class="pet-aura-layer is-front" data-acc-slot="aura" data-acc-key="${auraKey}" aria-hidden="true">${ACCESSORY_SVGS[auraKey]}</div>
       `);
     }
 
@@ -669,7 +760,7 @@
           const tabs = [
             { id: "head", label: "Голова", count: 10 },
             { id: "eyes", label: "Очки", count: 10 },
-            { id: "neck", label: "Шея", count: 10 },
+            { id: "aura", label: "Аура", count: 10 },
             { id: "room", label: "Комната", count: 10 },
           ];
 
@@ -685,8 +776,9 @@
               ${renderRoomDecorHtml(pet, eq)}
               <div class="wardrobe-preview-pet-wrap">
                 <div class="pet-tap-rig wardrobe-preview-rig">
+                  <div class="pet-wardrobe-back">${renderPetBackAuraHtml(pet, eq)}</div>
                   <img src="${esc(pet.image_url)}" alt="${esc(pet.name)}" class="pet-sprite" />
-                  ${renderPetAccessoriesHtml(pet, eq)}
+                  <div class="pet-wardrobe-mount">${renderPetAccessoriesHtml(pet, eq)}</div>
                 </div>
               </div>
               <div class="wardrobe-preview-caption">${esc(pet.name)} · ${esc(pet.species_label)} (${esc(pet.stage_label)})</div>
@@ -848,6 +940,7 @@
     DECOR_SVGS,
     getAnchor,
     getItemSvg,
+    renderPetBackAuraHtml,
     renderPetAccessoriesHtml,
     renderRoomDecorHtml,
     openWardrobeStudioSheet,

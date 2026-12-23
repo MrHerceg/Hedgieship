@@ -61,7 +61,8 @@ class FreezeDayRequest(BaseModel):
 class UpdateWardrobeRequest(BaseModel):
     head: str | None = None
     eyes: str | None = None
-    neck: str | None = None
+    aura: str | None = None
+    neck: str | None = None  # legacy alias mapped cleanly to aura
     top: str | None = None
     left: str | None = None
     right: str | None = None
@@ -314,7 +315,7 @@ async def update_pet_wardrobe(
     requested = {
         "head": body.head,
         "eyes": body.eyes,
-        "neck": body.neck,
+        "aura": body.aura if body.aura is not None else body.neck,
         "top": body.top,
         "left": body.left,
         "right": body.right,

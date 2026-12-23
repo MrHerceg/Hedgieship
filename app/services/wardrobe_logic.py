@@ -26,14 +26,14 @@ from app.models import (
     WishlistItem,
 )
 
-# 3 accessory slots × 10 items = 30 accessories
-WARDROBE_SLOTS = ("head", "eyes", "neck")
+# 3 accessory slots × 10 items = 30 accessories (head, eyes, aura) + 10 room decor items
+WARDROBE_SLOTS = ("head", "eyes", "aura")
 DECOR_ZONES = ("top", "left", "right")
 
 SLOT_TO_PET_COL = {
     "head": "acc_head",
     "eyes": "acc_eyes",
-    "neck": "acc_neck",
+    "aura": "acc_neck",  # Reuses pets.acc_neck column cleanly with zero downtime
     "top": "decor_top",
     "left": "decor_left",
     "right": "decor_right",
@@ -42,9 +42,9 @@ SLOT_TO_PET_COL = {
 WARDROBE_ITEMS: list[dict[str, Any]] = [
     # --- HEAD (10) ---
     {
-        "key": "silk_bow",
+        "key": "sprout_leaf",
         "slot": "head",
-        "title": "Шёлковый бантик",
+        "title": "Весенний росток",
         "metric": "free",
         "target": 1,
         "hint": "Подарок при знакомстве с питомцем",
@@ -202,27 +202,27 @@ WARDROBE_ITEMS: list[dict[str, Any]] = [
         "target": 50,
         "hint": "Пройти 50 уровней в мини-игре",
     },
-    # --- NECK (10) ---
+    # --- AURA / WINGS / FLOATING COMPANIONS (10) — zero clash with pets' built-in scarves & bows! ---
     {
-        "key": "red_bowtie",
-        "slot": "neck",
-        "title": "Алая бабочка",
+        "key": "floating_hearts",
+        "slot": "aura",
+        "title": "Облачко сердечек",
         "metric": "free",
         "target": 1,
-        "hint": "Стартовый аксессуар из шкатулки",
+        "hint": "Стартовый эффект из шкатулки",
     },
     {
-        "key": "knitted_scarf",
-        "slot": "neck",
-        "title": "Уютный шарфик",
+        "key": "angel_wings",
+        "slot": "aura",
+        "title": "Крылышки ангела",
         "metric": "max_pet_level",
         "target": 3,
         "hint": "Дорастить питомца до 3 уровня",
     },
     {
-        "key": "heart_locket",
-        "slot": "neck",
-        "title": "Медальон-сердце",
+        "key": "butterfly_duo",
+        "slot": "aura",
+        "title": "Бабочки-подружки",
         "metric": "coupons_any",
         "target": 3,
         "hint": "Подарить или активировать 3 купона",
@@ -231,25 +231,25 @@ WARDROBE_ITEMS: list[dict[str, Any]] = [
         "friend_hint": "Исполнить 8 быстрых желаний",
     },
     {
-        "key": "pearl_necklace",
-        "slot": "neck",
-        "title": "Жемчужная нить",
+        "key": "sparkle_aura",
+        "slot": "aura",
+        "title": "Звёздное сияние",
         "metric": "wishes_gifted",
         "target": 3,
         "hint": "Исполнить 3 желания из вишлиста",
     },
     {
-        "key": "bell_collar",
-        "slot": "neck",
-        "title": "Колокольчик",
+        "key": "fairy_wings",
+        "slot": "aura",
+        "title": "Крылья феи",
         "metric": "pet_actions",
         "target": 10,
         "hint": "Порадовать питомца 10 раз",
     },
     {
-        "key": "berry_bandana",
-        "slot": "neck",
-        "title": "Ягодная бандана",
+        "key": "petal_swirl",
+        "slot": "aura",
+        "title": "Вихрь лепестков",
         "metric": "home_done",
         "target": 25,
         "hint": "Выполнить 25 покупок или дел",
@@ -258,25 +258,25 @@ WARDROBE_ITEMS: list[dict[str, Any]] = [
         "friend_hint": "Выполнить 15 общих дел",
     },
     {
-        "key": "striped_tie",
-        "slot": "neck",
-        "title": "Полосатый галстук",
+        "key": "tiny_bird",
+        "slot": "aura",
+        "title": "Птичка-спутник",
         "metric": "dates_any",
         "target": 3,
         "hint": "Сохранить 3 важные даты",
     },
     {
-        "key": "flower_lei",
-        "slot": "neck",
-        "title": "Цветочное ожерелье",
+        "key": "rainbow_arc",
+        "slot": "aura",
+        "title": "Нежная радуга",
         "metric": "cravings_done",
         "target": 30,
         "hint": "Исполнить 30 быстрых желаний",
     },
     {
-        "key": "star_cape",
-        "slot": "neck",
-        "title": "Плащ звездочёта",
+        "key": "floating_lanterns",
+        "slot": "aura",
+        "title": "Тёплые светлячки",
         "metric": "letters_any",
         "target": 2,
         "hint": "Отправить 2 письма в будущее",
@@ -285,9 +285,9 @@ WARDROBE_ITEMS: list[dict[str, Any]] = [
         "friend_hint": "Забрать награду за 25 заданий",
     },
     {
-        "key": "royal_cape",
-        "slot": "neck",
-        "title": "Королевская мантия",
+        "key": "galaxy_halo",
+        "slot": "aura",
+        "title": "Космическая аура",
         "metric": "max_pet_level",
         "target": 10,
         "hint": "Вырастить питомца до взрослого (10 ур.)",

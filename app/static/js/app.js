@@ -2145,8 +2145,11 @@
     const isNight = Boolean(pet.is_sleeping);
     const holiday = pet.holiday_today || null;
     const recentNote = pet.recent_note || null;
+    const backAuraHtml = window.HedgeWardrobe ? window.HedgeWardrobe.renderPetBackAuraHtml(pet) : "";
     const wardrobeHtml = window.HedgeWardrobe ? window.HedgeWardrobe.renderPetAccessoriesHtml(pet) : "";
     const roomDecorHtml = window.HedgeWardrobe ? window.HedgeWardrobe.renderRoomDecorHtml(pet) : "";
+    clearTimeout(petBubbleFadeTimer);
+    clearTimeout(petBubbleHideTimer);
 
     const interactButtons = isFriend
       ? [
@@ -2328,6 +2331,7 @@
               <div class="pet-shadow-oval"></div>
               <div class="pet-float-rig">
                 <div class="pet-tap-rig" id="pet-tap-rig">
+                  <div class="pet-wardrobe-back" id="pet-wardrobe-back">${backAuraHtml}</div>
                   <img
                     src="${esc(pet.image_url)}"
                     alt="${esc(pet.name)}"
@@ -2590,7 +2594,7 @@
       } catch (_) {
         // Ignore storage quota errors
       }
-      showPetSpeechBubble(recentNote.actor_name, recentNote.message, 5500);
+      showPetSpeechBubble(recentNote.actor_name, recentNote.message, 2600);
     }
 
     els.main.querySelectorAll("[data-pet-interact]").forEach((btn) => {
@@ -2676,6 +2680,15 @@
   let petBubbleFadeTimer = null;
   let petBubbleHideTimer = null;
 
+  const INSTANT_ACTION_BUBBLES = {
+    pet: "Мурр... так приятно и уютно!",
+    play: "Ура! Поиграем вместе!",
+    hug: "Крепкие обнимашки для тебя!",
+    kiss: "Нежный поцелуйчик прямо в щёчку!",
+    wave: "Машет лапкой и передаёт привет!",
+    highfive: "Дай пять лапкой!",
+  };
+
   function hidePetSpeechBubble(immediate = false) {
     clearTimeout(petBubbleFadeTimer);
     clearTimeout(petBubbleHideTimer);
@@ -2684,6 +2697,7 @@
     if (immediate) {
       bubble.classList.remove("fading-out");
       bubble.classList.add("hidden");
+      bubble.style.display = "none";
       return;
     }
     bubble.classList.add("fading-out");
@@ -2692,15 +2706,17 @@
       if (b) {
         b.classList.remove("fading-out");
         b.classList.add("hidden");
+        b.style.display = "none";
       }
-    }, 280);
+    }, 220);
   }
 
-  function showPetSpeechBubble(actorName, message, durationMs = 4200) {
+  function showPetSpeechBubble(actorName, message, durationMs = 1800) {
     const bubble = document.getElementById("pet-speech-bubble");
     if (!bubble || !message) return;
     clearTimeout(petBubbleFadeTimer);
     clearTimeout(petBubbleHideTimer);
+    bubble.style.display = "";
     bubble.classList.remove("fading-out", "hidden");
     bubble.innerHTML = `<span class="pet-speech-who">${esc(actorName)}:</span> <span class="pet-speech-msg">${esc(message)}</span>`;
     petBubbleFadeTimer = setTimeout(() => hidePetSpeechBubble(false), durationMs);
@@ -2722,6 +2738,12 @@
     if (!pet || !actionType) return;
     haptic("impact", "medium");
     wakePetBriefly();
+
+    // Instant snappy bubble (1.8s) so it never lingers or waits on network latency
+    const instantText = INSTANT_ACTION_BUBBLES[actionType];
+    if (instantText) {
+      showPetSpeechBubble(pet.name, instantText, 1800);
+    }
 
     // Play lively instant pet reaction & particle burst
     const tapRig = document.getElementById("pet-tap-rig");
@@ -2750,17 +2772,12 @@
     if (btnEl) btnEl.classList.add("is-sending");
     try {
       const res = await API.interactWithPet(actionType, null);
-      if (res.bubble_text) {
-        showPetSpeechBubble(res.actor_name, res.bubble_text, 4000);
-      }
       if (res.notified_partner) {
         haptic("notify", "success");
         showToast(`${pet.name} передал(а) записку в Telegram!`, true);
       } else if (res.has_partner && res.cooldown_remaining_sec > 0) {
         const mins = Math.max(1, Math.ceil(res.cooldown_remaining_sec / 60));
         showToast(`${pet.name} радуется! Следующее уведомление через ${mins} мин.`);
-      } else {
-        showToast(`${pet.name} счастливо мурлычет!`);
       }
     } catch (err) {
       showToast(err.message);
@@ -2972,6 +2989,10 @@
         img.setAttribute("aria-hidden", "true");
         tapRig.appendChild(img);
       }
+    }
+    const backAuraMount = document.getElementById("pet-wardrobe-back");
+    if (backAuraMount && window.HedgeWardrobe) {
+      backAuraMount.innerHTML = window.HedgeWardrobe.renderPetBackAuraHtml(pet);
     }
     const wardrobeMount = document.getElementById("pet-wardrobe-mount");
     if (wardrobeMount && window.HedgeWardrobe) {
