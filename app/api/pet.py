@@ -34,9 +34,11 @@ from app.services.pet_logic import (
 )
 from app.services.quests_logic import evaluate_quests_state
 from app.services.wardrobe_logic import (
+    DECOR_ZONES,
     ITEMS_BY_SLOT,
     SLOT_TO_PET_COL,
     evaluate_wardrobe_state,
+    get_decor_scene_conflict,
     get_equipped_dict,
 )
 
@@ -215,7 +217,7 @@ async def update_pet(
         if sp not in VALID_SPECIES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Доступны питомцы: ёжик, медвежонок, котик, собачка и оленёнок",
+                detail="Неизвестный вид питомца",
             )
         if pet.species != sp:
             pet.species = sp
@@ -264,7 +266,16 @@ async def update_pet(
     if species_changed or scene_changed or stage_changed:
         partner = next((m for m in members if m.id != current_user.id), None)
         if partner is not None:
-            pet_icons = {"hedgehog": "🦔", "bear": "🐻", "cat": "🐱", "dog": "🐶", "reindeer": "🦌"}
+            pet_icons = {
+                "hedgehog": "🦔",
+                "bear": "🐻",
+                "cat": "🐱",
+                "dog": "🐶",
+                "reindeer": "🦌",
+                "squirrel": "🐿",
+                "bunny": "🐰",
+                "fox": "🦊",
+            }
             changes = []
             if species_changed or stage_changed:
                 ic = pet_icons.get(pet.species, "🐾")
@@ -339,6 +350,13 @@ async def update_pet_wardrobe(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"«{item_meta['title']}» пока закрыт — {item_meta['hint'].lower()}",
                 )
+            if slot in DECOR_ZONES:
+                conflict_msg = get_decor_scene_conflict(val, getattr(pet, "scene", "none") or "none")
+                if conflict_msg:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=conflict_msg,
+                    )
         col = SLOT_TO_PET_COL[slot]
         if getattr(pet, col, "none") != val:
             setattr(pet, col, val)

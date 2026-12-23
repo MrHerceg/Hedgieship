@@ -28,7 +28,7 @@ from app.services.wardrobe_logic import get_equipped_dict
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
 MAX_FREEZE_LOOKBACK_DAYS = 31
-SPECIES_ORDER = ("hedgehog", "bear", "cat", "dog", "reindeer")
+SPECIES_ORDER = ("hedgehog", "bear", "cat", "dog", "reindeer", "squirrel")
 VALID_SPECIES = set(SPECIES_ORDER)
 STAGE_ORDER = ("baby", "teen", "adult")
 VALID_STAGES = set(STAGE_ORDER)
@@ -69,9 +69,20 @@ SPECIES_META = {
         "label": "Оленёнок",
         "description": "Новогодний пушистый малыш",
     },
+    "squirrel": {
+        "label": "Белочка",
+        "description": "Ловкая любительница желудей",
+    },
 }
 
-VALID_SCENES = {"none", "cozy_room", "meadow", "evening_terrace", "cafe_window", "winter_village"}
+VALID_SCENES = {
+    "none",
+    "cozy_room",
+    "meadow",
+    "evening_terrace",
+    "cafe_window",
+    "winter_village",
+}
 
 SCENE_META = {
     "none": {
