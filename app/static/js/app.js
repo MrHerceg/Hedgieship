@@ -37,6 +37,7 @@
     { id: "cat", label: "Котик", sub: "Нежный мурлыка" },
     { id: "dog", label: "Собачка", sub: "Верный друг" },
     { id: "reindeer", label: "Оленёнок", sub: "Новогодний малыш" },
+    { id: "squirrel", label: "Белочка", sub: "Любительница желудей" },
   ];
 
   const SCENE_CATALOG = [
@@ -2314,13 +2315,11 @@
                 <span id="pet-status-text">${esc(pet.status_label)}</span>
               </div>
               <div class="pet-stage-rail">
-                <button type="button" class="switch-pet-btn" id="btn-switch-pet">
+                <button type="button" class="stage-circle-btn" id="btn-switch-pet" title="Образ питомца" aria-label="Образ питомца">
                   ${ICONS.palette}
-                  <span>Образ</span>
                 </button>
-                <button type="button" class="switch-pet-btn" id="btn-open-wardrobe-top" aria-label="Гардероб и комната питомца">
+                <button type="button" class="stage-circle-btn" id="btn-open-wardrobe-top" title="Гардероб и комната" aria-label="Гардероб и комната питомца">
                   ${ICONS.hanger}
-                  <span>Гардероб</span>
                 </button>
               </div>
             </div>
@@ -3676,7 +3675,7 @@
           <span class="wardrobe-jump-ic">${ICONS.hanger}</span>
           <span class="wardrobe-jump-txt">
             <strong>Гардероб и комната питомца</strong>
-            <span>30 аксессуаров и 10 предметов декора за активность</span>
+            <span>45 аксессуаров и 21 предмет декора за активность</span>
           </span>
           <span class="wardrobe-jump-arrow">${ICONS.chevronRight}</span>
         </button>

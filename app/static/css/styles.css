@@ -4788,7 +4788,8 @@ input[type="time"].field-input {
 }
 
 .pet-stage.has-scene .status-pill,
-.pet-stage.has-scene .switch-pet-btn {
+.pet-stage.has-scene .switch-pet-btn,
+.pet-stage.has-scene .stage-circle-btn {
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 4px 14px rgba(50, 34, 48, 0.14);
 }
@@ -7860,6 +7861,12 @@ body.tg-fullscreen .m3-ribbon-track {
   50% { transform: rotate(5deg); }
 }
 
+.aura-spin-slow { animation: auraSpinSlow 24s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes auraSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .pet-acc-layer {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -7911,17 +7918,24 @@ body.tg-fullscreen .m3-ribbon-track {
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 96%;
+  width: 92%;
   z-index: 2;
 }
 
 .room-decor-item.zone-top.is-dreamcatcher {
-  left: 84%;
-  top: 2px;
-  width: 58px;
+  left: 16px;
+  top: 44px;
+  width: 52px;
   transform: none;
   animation: dcSway 4.8s ease-in-out infinite;
   transform-origin: top center;
+}
+
+.room-decor-item.zone-top.is-blossom {
+  left: 24%;
+  top: 0;
+  width: 60%;
+  transform: none;
 }
 
 @keyframes dcSway {
@@ -7930,17 +7944,91 @@ body.tg-fullscreen .m3-ribbon-track {
 }
 
 .room-decor-item.zone-left {
-  left: 8px;
-  bottom: 44px;
-  width: 78px;
+  left: 10px;
+  bottom: 42px;
+  width: 74px;
   z-index: 2;
 }
 
 .room-decor-item.zone-right {
-  right: 8px;
-  bottom: 44px;
-  width: 76px;
+  right: 10px;
+  bottom: 42px;
+  width: 72px;
   z-index: 2;
+}
+
+/* Scene-calibrated placement rules so every decor item sits naturally on rugs, grass, snow, or windowsills */
+.room-decor-layer[data-scene="cozy_room"] .room-decor-item.zone-left {
+  left: 10px;
+  bottom: 38px;
+  width: 70px;
+}
+.room-decor-layer[data-scene="cozy_room"] .room-decor-item.zone-right {
+  right: 10px;
+  bottom: 36px;
+  width: 70px;
+}
+.room-decor-layer[data-scene="cozy_room"] .room-decor-item.zone-top.is-dreamcatcher {
+  left: 16px;
+  top: 44px;
+  width: 50px;
+}
+
+.room-decor-layer[data-scene="meadow"] .room-decor-item.zone-left,
+.room-decor-layer[data-scene="meadow"] .room-decor-item.zone-right {
+  bottom: 36px;
+  width: 70px;
+}
+.room-decor-layer[data-scene="meadow"] .room-decor-item.zone-top {
+  width: 84%;
+  top: 2px;
+}
+
+.room-decor-layer[data-scene="evening_terrace"] .room-decor-item.zone-left {
+  left: 12px;
+  bottom: 34px;
+  width: 66px;
+}
+.room-decor-layer[data-scene="evening_terrace"] .room-decor-item.zone-right {
+  right: 12px;
+  bottom: 34px;
+  width: 66px;
+}
+.room-decor-layer[data-scene="evening_terrace"] .room-decor-item.zone-top.is-dreamcatcher {
+  left: 16px;
+  top: 44px;
+  width: 48px;
+}
+
+.room-decor-layer[data-scene="cafe_window"] .room-decor-item.zone-left {
+  left: 10px;
+  bottom: 34px;
+  width: 68px;
+}
+.room-decor-layer[data-scene="cafe_window"] .room-decor-item.zone-right {
+  right: 10px;
+  bottom: 32px;
+  width: 66px;
+}
+.room-decor-layer[data-scene="cafe_window"] .room-decor-item.zone-top.is-dreamcatcher {
+  left: 16px;
+  top: 44px;
+  width: 50px;
+}
+
+.room-decor-layer[data-scene="winter_village"] .room-decor-item.zone-left {
+  left: 12px;
+  bottom: 34px;
+  width: 68px;
+}
+.room-decor-layer[data-scene="winter_village"] .room-decor-item.zone-right {
+  right: 12px;
+  bottom: 34px;
+  width: 66px;
+}
+.room-decor-layer[data-scene="winter_village"] .room-decor-item.zone-top {
+  width: 82%;
+  top: 2px;
 }
 
 .decor-bulb {
@@ -8034,14 +8122,33 @@ body.tg-fullscreen .m3-ribbon-track {
 .pet-stage-rail {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
   flex-shrink: 0;
 }
 
-.pet-stage-rail .switch-pet-btn {
-  min-width: 98px;
+.stage-circle-btn {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  color: var(--accent-strong);
+  box-shadow: 0 4px 12px rgba(110, 75, 95, 0.08);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.stage-circle-btn:active {
+  transform: scale(0.91);
+}
+
+.stage-circle-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 .pet-stage.is-night:not(.is-awake-brief) .pet-blink-layer {
@@ -8502,7 +8609,13 @@ body.tg-fullscreen .m3-ribbon-track {
 .wardrobe-preview-stage .room-decor-item.zone-left,
 .wardrobe-preview-stage .room-decor-item.zone-right {
   bottom: 22px;
-  width: 62px;
+  width: 58px;
+}
+
+.wardrobe-preview-stage .room-decor-item.zone-top.is-dreamcatcher {
+  top: 6px;
+  left: 14px;
+  width: 42px;
 }
 
 .wardrobe-preview-caption {
@@ -8589,6 +8702,20 @@ body.tg-fullscreen .m3-ribbon-track {
 
 .wardrobe-card.locked .wardrobe-card-art svg {
   filter: grayscale(0.75) opacity(0.65);
+}
+
+.wardrobe-card.scene-conflict {
+  background: var(--surface-soft);
+  border-style: dashed;
+  opacity: 0.88;
+}
+
+.wardrobe-card.scene-conflict .wardrobe-card-art svg {
+  opacity: 0.72;
+}
+
+.wardrobe-card-status.conflict {
+  color: var(--amber, #b67a32);
 }
 
 .wardrobe-card-art {

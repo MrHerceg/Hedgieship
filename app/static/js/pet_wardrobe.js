@@ -1,6 +1,6 @@
-/* Hedgieship Pet Wardrobe (30 Accessories) & Room Decor (10 Items) — Shaded Storybook SVGs & 15-Sprite Calibrated Anchors */
+/* Hedgieship Pet Wardrobe (45 Accessories) & Room Decor (21 Items) — Shaded Storybook SVGs, Calibrated Anchors & Scene-Aware Placement */
 (function () {
-  // Calibrated normalized anchors (% of .pet-tap-rig square) verified visually against all 15 pet WebP sprites
+  // Calibrated normalized anchors (% of .pet-tap-rig square) verified visually against all 18 pet WebP sprites
   // Each anchor: { x, y, w } where x,y is center % and w is width % of the pet sprite box
   const PET_ANCHORS = {
     hedgehog: {
@@ -88,7 +88,96 @@
         neck: { x: 50, y: 56, w: 31 },
       },
     },
+    squirrel: {
+      baby: {
+        head: { x: 38, y: 12, w: 36 },
+        eyes: { x: 38, y: 36, w: 40 },
+        neck: { x: 38, y: 55, w: 36 },
+      },
+      teen: {
+        head: { x: 61, y: 11, w: 34 },
+        eyes: { x: 61, y: 33, w: 34 },
+        neck: { x: 61, y: 51, w: 35 },
+      },
+      adult: {
+        head: { x: 41, y: 12, w: 35 },
+        eyes: { x: 41, y: 34, w: 35 },
+        neck: { x: 41, y: 52, w: 35 },
+      },
+    },
   };
+
+  // Mirror of backend DECOR_SCENE_CONFLICTS so switching scenes auto-hides incompatible decor cleanly
+  const SCENE_DECOR_CONFLICTS = {
+    potted_plant: {
+      cozy_room: "В гостиной уже есть растения у окна слева",
+      evening_terrace: "На веранде уже много растений в горшках",
+      winter_village: "Комнатное растение не подходит для зимнего снега",
+      magic_forest: "В роще уже много живой зелени и папоротников",
+    },
+    plush_pillow: {
+      winter_village: "Мягкая подушка намокнет на зимнем снегу",
+    },
+    picnic_basket: {
+      winter_village: "Корзинка для пикника больше подходит для тёплой погоды",
+      cafe_window: "В кофейне уже сервирован столик со сладостями",
+    },
+    berry_stump: {
+      cozy_room: "Лесной пенёк лучше смотрится на природе, чем в гостиной",
+      cafe_window: "Лесной пенёк не подходит для интерьера кофейни",
+      evening_terrace: "Лесной пенёк лучше смотрится на природе",
+    },
+    mini_tree: {
+      winter_village: "На сцене «Зимняя сказка» справа уже стоят нарядные ёлки",
+      meadow: "Новогодняя ёлочка не сочетается с летней поляной",
+      magic_forest: "В дубовой роще новогодняя ёлка выбивается из атмосферы",
+    },
+    yarn_basket: {
+      winter_village: "Корзинка с клубками лучше подходит для уюта без снега",
+    },
+    snowman_plush: {
+      meadow: "Снеговичок растает на солнечной поляне",
+      magic_forest: "Снеговичок растает в тёплой летней роще",
+      evening_terrace: "Снеговичок не сочетается с тёплой летней верандой",
+    },
+    tea_tray: {
+      cafe_window: "В кофейне справа на столике уже стоят чашка и выпечка",
+    },
+    gift_stack: {
+      winter_village: "Справа на сцене уже стоят сани, полные подарков",
+    },
+    fairy_garland: {
+      evening_terrace: "На веранде уже натянута светящаяся гирлянда сверху",
+      meadow: "Над открытым небом поляны гирлянду не к чему закрепить",
+      winter_village: "В открытом ночном небе гирлянду не к чему закрепить",
+    },
+    paper_bunting: {
+      meadow: "Над открытым небом поляны флажки не к чему подвесить",
+      winter_village: "В открытом ночном небе флажки не к чему подвесить",
+    },
+    dream_catcher: {
+      meadow: "Ловец снов лучше крепить в помещении или под ветвями",
+      winter_village: "Ловец снов лучше крепить в помещении или под ветвями",
+    },
+    cloud_mobile: {
+      meadow: "Над поляной уже плывут облака на самом небе",
+    },
+    blossom_branch: {
+      winter_village: "Цветущая ветка сакуры не сочетается со снежной зимой",
+      evening_terrace: "На веранде уже свисают подвесные кашпо с зеленью",
+    },
+    paper_lanterns: {
+      evening_terrace: "На веранде уже светится гирлянда тёплых лампочек",
+      meadow: "Над открытым небом поляны фонарики не к чему подвесить",
+      winter_village: "В открытом ночном небе фонарики не к чему подвесить",
+    },
+  };
+
+  function getDecorConflict(itemKey, sceneId) {
+    if (!itemKey || itemKey === "none" || !sceneId || sceneId === "none") return null;
+    const map = SCENE_DECOR_CONFLICTS[itemKey];
+    return (map && map[sceneId]) || null;
+  }
 
   function getAnchor(species, stage, slot) {
     const sp = PET_ANCHORS[species] || PET_ANCHORS.hedgehog;
@@ -97,10 +186,10 @@
   }
 
   // =========================================================================
-  // 30 Bespoke Storybook Cartoon Accessory SVGs (viewBox 0 0 120 80)
+  // 45 Bespoke Storybook Cartoon Accessory SVGs (15 Head, 15 Eyes, 15 Aura)
   // =========================================================================
   const ACCESSORY_SVGS = {
-    // -------------------- HEAD (10) --------------------
+    // -------------------- HEAD (15) --------------------
     sprout_leaf: `
       <svg viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M60 72 C60 56, 60 44, 60 36" stroke="#5D8C57" stroke-width="4.4" stroke-linecap="round"/>
@@ -144,12 +233,36 @@
         </g>
       </svg>`,
 
+    strawberry_beret: `
+      <svg viewBox="0 0 120 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22 56 C18 30, 36 18, 60 18 C84 18, 102 30, 98 56 C86 64, 34 64, 22 56 Z" fill="#EC6F82" stroke="#7A3442" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M24 55 C44 63, 76 63, 96 55 C94 64, 26 64, 24 55 Z" fill="#CC5166" stroke="#7A3442" stroke-width="2.6"/>
+        <ellipse cx="40" cy="40" rx="2.4" ry="3.8" transform="rotate(-12 40 40)" fill="#FFF2BA"/>
+        <ellipse cx="58" cy="46" rx="2.4" ry="3.8" fill="#FFF2BA"/>
+        <ellipse cx="78" cy="40" rx="2.4" ry="3.8" transform="rotate(14 78 40)" fill="#FFF2BA"/>
+        <ellipse cx="48" cy="52" rx="2.2" ry="3.4" fill="#FFF2BA"/>
+        <ellipse cx="70" cy="52" rx="2.2" ry="3.4" fill="#FFF2BA"/>
+        <path d="M60 18 C52 24, 42 26, 36 22 C43 16, 52 15, 60 18 Z" fill="#7DB572" stroke="#456B3E" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M60 18 C68 24, 78 26, 84 22 C77 16, 68 15, 60 18 Z" fill="#8CC480" stroke="#456B3E" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M60 18 C57 27, 63 29, 60 31 C56 29, 57 23, 60 18 Z" fill="#7DB572" stroke="#456B3E" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M60 18 C61 10, 66 8, 69 10" stroke="#4F7A47" stroke-width="3.4" stroke-linecap="round"/>
+      </svg>`,
+
     french_beret: `
       <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M58 17 C60 10, 66 10, 65 18" stroke="#6E3B49" stroke-width="4" stroke-linecap="round"/>
         <path d="M18 52 C14 27, 45 14, 72 17 C98 20, 108 35, 100 50 C90 60, 32 61, 18 52 Z" fill="#D56C87" stroke="#6E3B49" stroke-width="3.2" stroke-linejoin="round"/>
         <path d="M34 27 C48 21, 70 21, 86 27" stroke="#F6B5C6" stroke-width="3.4" stroke-linecap="round"/>
         <path d="M25 53 C46 47, 78 47, 96 52 C92 61, 32 62, 25 53 Z" fill="#B5506B" stroke="#6E3B49" stroke-width="2.8"/>
+      </svg>`,
+
+    acorn_cap: `
+      <svg viewBox="0 0 120 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M58 20 C59 11, 65 7, 70 10 C71 14, 66 17, 63 22 Z" fill="#8C5D3C" stroke="#533520" stroke-width="2.8" stroke-linejoin="round"/>
+        <path d="M20 52 C20 26, 38 16, 60 16 C82 16, 100 26, 100 52 C84 58, 36 58, 20 52 Z" fill="#B67C4F" stroke="#5A3922" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M32 28 L46 50 M48 21 L64 52 M66 21 L82 50 M86 28 L72 52 M70 21 L54 52 M52 21 L36 50" stroke="#8C5934" stroke-width="2.1" stroke-linecap="round" opacity="0.72"/>
+        <rect x="16" y="48" width="88" height="15" rx="7.5" fill="#CE9565" stroke="#5A3922" stroke-width="3"/>
+        <path d="M28 55 H92" stroke="#E8B98D" stroke-width="2.6" stroke-linecap="round"/>
       </svg>`,
 
     cozy_beanie: `
@@ -172,6 +285,18 @@
         <path d="M31 62 H89" stroke="#E5A2B4" stroke-width="3.4"/>
       </svg>`,
 
+    mushroom_cap: `
+      <svg viewBox="0 0 120 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="60" cy="58" rx="44" ry="12" fill="#FFF4E4" stroke="#7A5B47" stroke-width="3"/>
+        <path d="M24 58 Q60 66 96 58" stroke="#E3CCA8" stroke-width="2.2"/>
+        <path d="M12 56 C14 24, 36 12, 60 12 C84 12, 106 24, 108 56 C90 61, 30 61, 12 56 Z" fill="#E36562" stroke="#702E2C" stroke-width="3.2" stroke-linejoin="round"/>
+        <ellipse cx="34" cy="39" rx="8" ry="6.5" transform="rotate(-16 34 39)" fill="#FFF8EE"/>
+        <ellipse cx="60" cy="26" rx="9" ry="7" fill="#FFF8EE"/>
+        <ellipse cx="86" cy="38" rx="7.5" ry="6" transform="rotate(14 86 38)" fill="#FFF8EE"/>
+        <circle cx="48" cy="48" r="4.5" fill="#FFF8EE"/>
+        <circle cx="75" cy="49" r="4.2" fill="#FFF8EE"/>
+      </svg>`,
+
     santa_hat: `
       <svg viewBox="0 0 120 84" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M24 58 C26 24, 52 12, 76 18 C92 22, 102 36, 103 48 L88 46 C84 35, 76 31, 70 33 C76 41, 81 50, 82 58 Z" fill="#DE5E6A" stroke="#6E343B" stroke-width="3.2" stroke-linejoin="round"/>
@@ -187,6 +312,14 @@
         <rect x="26" y="42" width="68" height="14" rx="5" fill="#5172A6" stroke="#354663" stroke-width="3"/>
         <path d="M20 55 C44 63, 76 63, 100 55 C94 65, 26 65, 20 55 Z" fill="#3B547D" stroke="#2D3D59" stroke-width="2.8" stroke-linejoin="round"/>
         <path d="M60 22 V35 M55 27 H65 M54 32 C55 37, 65 37, 66 32" stroke="#E4B757" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+
+    cloud_hat: `
+      <svg viewBox="0 0 120 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22 58 C12 58, 10 42, 22 37 C23 22, 41 16, 52 24 C59 12, 79 13, 84 26 C99 24, 108 38, 102 52 C100 57, 94 60, 88 60 H26 C24 60, 23 59, 22 58 Z" fill="#FFFFFF" stroke="#7B93B2" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M26 53 C46 57, 74 57, 94 52" stroke="#DCEBFB" stroke-width="4" stroke-linecap="round"/>
+        <path d="M92 54 L94 67" stroke="#9AB4D6" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M94 64 L96.4 69 L102 69.7 L97.8 73.4 L98.9 79 L94 76.2 L89.1 79 L90.2 73.4 L86 69.7 L91.6 69 Z" fill="#FFE285" stroke="#9C7526" stroke-width="1.8" stroke-linejoin="round"/>
       </svg>`,
 
     wizard_hat: `
@@ -209,6 +342,19 @@
         <circle cx="60" cy="60" r="6" fill="#F295B2" stroke="#7A5A64" stroke-width="2.4"/>
       </svg>`,
 
+    tiara_pearl: `
+      <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M18 60 C34 52, 86 52, 102 60" stroke="#D99BA8" stroke-width="5" stroke-linecap="round"/>
+        <path d="M22 58 C26 40, 38 34, 46 46 C50 28, 56 22, 60 22 C64 22, 70 28, 74 46 C82 34, 94 40, 98 58" stroke="#E8B2BE" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M22 58 C26 40, 38 34, 46 46 C50 28, 56 22, 60 22 C64 22, 70 28, 74 46 C82 34, 94 40, 98 58" stroke="#8C5463" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="60" cy="19" r="6.5" fill="#FFFBF8" stroke="#8C5463" stroke-width="2.2"/>
+        <circle cx="35" cy="36" r="5" fill="#FFFBF8" stroke="#8C5463" stroke-width="2"/>
+        <circle cx="85" cy="36" r="5" fill="#FFFBF8" stroke="#8C5463" stroke-width="2"/>
+        <circle cx="24" cy="48" r="3.8" fill="#FFFBF8" stroke="#8C5463" stroke-width="1.8"/>
+        <circle cx="96" cy="48" r="3.8" fill="#FFFBF8" stroke="#8C5463" stroke-width="1.8"/>
+        <path d="M60 36 L65 44 L60 51 L55 44 Z" fill="#F294B2" stroke="#7A3E52" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>`,
+
     golden_crown: `
       <svg viewBox="0 0 120 76" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M22 60 L18 24 L42 40 L60 15 L78 40 L102 24 L98 60 Z" fill="#F7CF65" stroke="#7C5A24" stroke-width="3.2" stroke-linejoin="round"/>
@@ -221,7 +367,7 @@
         <circle cx="82" cy="49" r="3.6" fill="#8CC5E8" stroke="#7C5A24" stroke-width="1.8"/>
       </svg>`,
 
-    // -------------------- EYES (10) --------------------
+    // -------------------- EYES (15) --------------------
     round_glasses: `
       <svg viewBox="0 0 120 56" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="34" cy="28" r="18" fill="rgba(255,255,255,0.22)" stroke="#5E463F" stroke-width="3.6"/>
@@ -230,6 +376,29 @@
         <path d="M8 25 L16 26 M104 26 L112 25" stroke="#5E463F" stroke-width="3.4" stroke-linecap="round"/>
         <path d="M25 21 A10 10 0 0 1 35 16" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.8"/>
         <path d="M77 21 A10 10 0 0 1 87 16" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.8"/>
+      </svg>`,
+
+    daisy_glasses: `
+      <svg viewBox="0 0 120 62" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g transform="translate(34 31)">
+          <circle cx="0" cy="-19" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="15" cy="-11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="15" cy="11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="0" cy="19" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="-15" cy="11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="-15" cy="-11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="0" cy="0" r="14.5" fill="rgba(255,232,140,0.42)" stroke="#D4A039" stroke-width="3"/>
+        </g>
+        <g transform="translate(86 31)">
+          <circle cx="0" cy="-19" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="15" cy="-11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="15" cy="11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="0" cy="19" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="-15" cy="11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="-15" cy="-11" r="7" fill="#FFFDFB" stroke="#7D6A56" stroke-width="2.2"/>
+          <circle cx="0" cy="0" r="14.5" fill="rgba(255,232,140,0.42)" stroke="#D4A039" stroke-width="3"/>
+        </g>
+        <path d="M51 30 Q60 26 69 30" stroke="#7D6A56" stroke-width="3.2" stroke-linecap="round"/>
       </svg>`,
 
     heart_glasses: `
@@ -245,6 +414,17 @@
         <path d="M34 9 L40 21 L53 23 L43 32 L46 46 L34 39 L22 46 L25 32 L15 23 L28 21 Z" fill="rgba(255,222,115,0.42)" stroke="#B88224" stroke-width="3.2" stroke-linejoin="round"/>
         <path d="M86 9 L92 21 L105 23 L95 32 L98 46 L86 39 L74 46 L77 32 L67 23 L80 21 Z" fill="rgba(255,222,115,0.42)" stroke="#B88224" stroke-width="3.2" stroke-linejoin="round"/>
         <path d="M51 25 H69" stroke="#B88224" stroke-width="3.4" stroke-linecap="round"/>
+      </svg>`,
+
+    berry_shades: `
+      <svg viewBox="0 0 120 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="13" y="13" width="40" height="32" rx="15" fill="rgba(214,82,118,0.68)" stroke="#FFF5F8" stroke-width="4"/>
+        <rect x="13" y="13" width="40" height="32" rx="15" stroke="#85354B" stroke-width="2"/>
+        <rect x="67" y="13" width="40" height="32" rx="15" fill="rgba(214,82,118,0.68)" stroke="#FFF5F8" stroke-width="4"/>
+        <rect x="67" y="13" width="40" height="32" rx="15" stroke="#85354B" stroke-width="2"/>
+        <path d="M53 26 Q60 22 67 26" stroke="#85354B" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M22 23 L32 34 M76 23 L86 34" stroke="#FFD6E2" stroke-width="2.6" stroke-linecap="round" opacity="0.65"/>
+        <ellipse cx="104" cy="14" rx="5.5" ry="3.2" transform="rotate(-28 104 14)" fill="#88BE7D" stroke="#456B3E" stroke-width="1.6"/>
       </svg>`,
 
     retro_shades: `
@@ -265,6 +445,17 @@
         <circle cx="105" cy="17" r="2" fill="#FFF2B2"/>
       </svg>`,
 
+    square_nerd_glasses: `
+      <svg viewBox="0 0 120 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="14" y="13" width="38" height="30" rx="8" fill="rgba(255,252,245,0.28)" stroke="#7A4C32" stroke-width="4"/>
+        <rect x="68" y="13" width="38" height="30" rx="8" fill="rgba(255,252,245,0.28)" stroke="#7A4C32" stroke-width="4"/>
+        <path d="M52 25 H68" stroke="#7A4C32" stroke-width="3.8" stroke-linecap="round"/>
+        <path d="M8 22 H14 M106 22 H112" stroke="#7A4C32" stroke-width="3.6" stroke-linecap="round"/>
+        <path d="M21 20 L29 20 M75 20 L83 20" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+        <circle cx="18" cy="17" r="1.8" fill="#E8B87D"/>
+        <circle cx="102" cy="17" r="1.8" fill="#E8B87D"/>
+      </svg>`,
+
     rosy_blush: `
       <svg viewBox="0 0 120 58" fill="none" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="22" cy="40" rx="15" ry="9" fill="#F68FA9" opacity="0.62"/>
@@ -283,6 +474,18 @@
         <path d="M102 33 C109 42, 107 54, 102 64" stroke="#C69332" stroke-width="2.4" stroke-dasharray="3 3" stroke-linecap="round"/>
       </svg>`,
 
+    sparkle_eyes: `
+      <svg viewBox="0 0 120 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 14 L15 21 L22 23 L15 25 L12 32 L9 25 L2 23 L9 21 Z" fill="#FFE48A" stroke="#B58326" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M108 14 L111 21 L118 23 L111 25 L108 32 L105 25 L98 23 L105 21 Z" fill="#FFE48A" stroke="#B58326" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M26 36 L28 40 L32 41 L28 42 L26 46 L24 42 L20 41 L24 40 Z" fill="#FFF7C8"/>
+        <path d="M94 36 L96 40 L100 41 L96 42 L94 46 L92 42 L88 41 L92 40 Z" fill="#FFF7C8"/>
+        <circle cx="24" cy="14" r="2.8" fill="#FFF2B2"/>
+        <circle cx="96" cy="14" r="2.8" fill="#FFF2B2"/>
+        <circle cx="15" cy="39" r="2.2" fill="#F8B4CB"/>
+        <circle cx="105" cy="39" r="2.2" fill="#F8B4CB"/>
+      </svg>`,
+
     aviator_shades: `
       <svg viewBox="0 0 120 58" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M16 14 H104" stroke="#B58A3A" stroke-width="3.2" stroke-linecap="round"/>
@@ -291,6 +494,16 @@
         <path d="M53 21 Q60 18 67 21" stroke="#9C742B" stroke-width="3"/>
         <path d="M22 22 L33 34" stroke="#E0F4FF" stroke-width="2.8" stroke-linecap="round" opacity="0.65"/>
         <path d="M75 22 L86 34" stroke="#E0F4FF" stroke-width="2.8" stroke-linecap="round" opacity="0.65"/>
+      </svg>`,
+
+    crescent_glasses: `
+      <svg viewBox="0 0 120 62" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="34" cy="28" r="18" fill="rgba(182,164,238,0.28)" stroke="#9878C9" stroke-width="3.4"/>
+        <circle cx="86" cy="28" r="18" fill="rgba(182,164,238,0.28)" stroke="#9878C9" stroke-width="3.4"/>
+        <path d="M52 27 Q60 22 68 27" stroke="#C99B3B" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M18 14 A7 7 0 1 0 26 22 A5.2 5.2 0 1 1 18 14 Z" fill="#FFE285" stroke="#9C7526" stroke-width="1.5"/>
+        <path d="M104 34 L106 43" stroke="#C99B3B" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M106 41 L108 45 L112 45.8 L109 48.4 L109.6 52.5 L106 50.5 L102.4 52.5 L103 48.4 L100 45.8 L104 45 Z" fill="#FFE285" stroke="#9C7526" stroke-width="1.5"/>
       </svg>`,
 
     sleep_mask: `
@@ -310,7 +523,7 @@
         <path d="M16 19 C24 16, 36 16, 46 20 M104 19 C96 16, 84 16, 74 20" stroke="#F5C967" stroke-width="2.2" stroke-linecap="round"/>
       </svg>`,
 
-    // -------------------- AURA / WINGS / FLOATING COMPANIONS (10) --------------------
+    // -------------------- AURA / WINGS / FLOATING COMPANIONS (15) --------------------
     floating_hearts: `
       <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
         <g class="aura-bob a1">
@@ -329,6 +542,29 @@
         <circle cx="172" cy="96" r="2.6" fill="#FFD9E6"/>
       </svg>`,
 
+    bubble_ring: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1">
+          <circle cx="34" cy="64" r="15" fill="rgba(196,232,255,0.44)" stroke="#6EA5CE" stroke-width="2.4"/>
+          <path d="M26 57 A9 9 0 0 1 35 53" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="40" cy="70" r="2.2" fill="#FBD1E5"/>
+        </g>
+        <g class="aura-bob a2">
+          <circle cx="188" cy="58" r="13" fill="rgba(246,204,235,0.44)" stroke="#A778AD" stroke-width="2.2"/>
+          <path d="M181 52 A7 7 0 0 1 189 49" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+        <g class="aura-bob a3">
+          <circle cx="24" cy="136" r="10.5" fill="rgba(202,244,230,0.48)" stroke="#6CA896" stroke-width="2.2"/>
+          <path d="M19 131 A6 6 0 0 1 25 129" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+        <g class="aura-bob a1">
+          <circle cx="192" cy="132" r="14" fill="rgba(196,232,255,0.44)" stroke="#6EA5CE" stroke-width="2.2"/>
+          <path d="M185 125 A8 8 0 0 1 193 122" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+        <circle cx="54" cy="100" r="5" fill="rgba(255,255,255,0.65)" stroke="#88B4D9" stroke-width="1.6"/>
+        <circle cx="170" cy="96" r="5.5" fill="rgba(255,255,255,0.65)" stroke="#B58CC2" stroke-width="1.6"/>
+      </svg>`,
+
     angel_wings: `
       <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
         <g class="aura-wing-l">
@@ -343,24 +579,57 @@
 
     butterfly_duo: `
       <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <g class="aura-bob a1" transform="translate(30 56) rotate(-14)">
-          <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
-          <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
-          <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
-          <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
-          <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#6E4452"/>
-          <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#6E4452" stroke-width="1.8" stroke-linecap="round"/>
+        <g class="aura-bob a1">
+          <g transform="translate(30 56) rotate(-14)">
+            <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
+            <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#F9B8CE" stroke="#7A4658" stroke-width="2.2"/>
+            <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
+            <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#FCD6E3" stroke="#7A4658" stroke-width="2.2"/>
+            <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#6E4452"/>
+            <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#6E4452" stroke-width="1.8" stroke-linecap="round"/>
+          </g>
         </g>
-        <g class="aura-bob a2" transform="translate(188 86) rotate(16)">
-          <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
-          <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
-          <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
-          <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
-          <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#534273"/>
-          <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#534273" stroke-width="1.8" stroke-linecap="round"/>
+        <g class="aura-bob a2">
+          <g transform="translate(188 86) rotate(16)">
+            <ellipse cx="-10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
+            <ellipse cx="10" cy="-6" rx="11" ry="8" fill="#CBB8F4" stroke="#5B497D" stroke-width="2.2"/>
+            <ellipse cx="-8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
+            <ellipse cx="8" cy="7" rx="8" ry="6.5" fill="#E3D8FA" stroke="#5B497D" stroke-width="2.2"/>
+            <rect x="-2.2" y="-9" width="4.4" height="20" rx="2.2" fill="#534273"/>
+            <path d="M-1 -9 C-3 -14, -7 -16, -9 -14 M1 -9 C3 -14, 7 -16, 9 -14" stroke="#534273" stroke-width="1.8" stroke-linecap="round"/>
+          </g>
         </g>
         <path d="M22 92 Q28 84 36 88" stroke="#E6B2C3" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/>
         <path d="M180 116 Q188 112 194 118" stroke="#C5B5E8" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/>
+      </svg>`,
+
+    autumn_leaves: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1">
+          <g transform="translate(32 62) rotate(-22)">
+            <path d="M0 -14 L6 -6 L14 -8 L9 1 L13 9 L3 7 L0 14 L-3 7 L-13 9 L-9 1 L-14 -8 L-6 -6 Z" fill="#EA8A5B" stroke="#7A3E24" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M0 -8 V10" stroke="#7A3E24" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g class="aura-bob a2">
+          <g transform="translate(186 58) rotate(24)">
+            <path d="M0 -13 C7 -8, 12 0, 8 10 C4 14, -4 14, -8 10 C-12 0, -7 -8, 0 -13 Z" fill="#F4C466" stroke="#855D1E" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M0 -9 V14" stroke="#855D1E" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g class="aura-bob a3">
+          <g transform="translate(26 140) rotate(18)">
+            <path d="M0 -12 C7 -7, 11 1, 7 9 C3 12, -3 12, -7 9 C-11 1, -7 -7, 0 -12 Z" fill="#E3976B" stroke="#784426" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M0 -8 V12" stroke="#784426" stroke-width="1.5" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g class="aura-bob a1">
+          <g transform="translate(190 132) rotate(-18)">
+            <path d="M0 -13 L5 -5 L12 -7 L8 1 L11 8 L3 6 L0 12 L-3 6 L-11 8 L-8 1 L-12 -7 L-5 -5 Z" fill="#F2AE63" stroke="#7D4A1F" stroke-width="2" stroke-linejoin="round"/>
+          </g>
+        </g>
+        <circle cx="48" cy="100" r="3" fill="#F5CA7A"/>
+        <circle cx="172" cy="96" r="3" fill="#F09C70"/>
       </svg>`,
 
     sparkle_aura: `
@@ -381,6 +650,28 @@
         <circle cx="174" cy="108" r="3.2" fill="#FFF4C2"/>
         <circle cx="66" cy="30" r="3" fill="#FFE285"/>
         <circle cx="158" cy="32" r="3.5" fill="#FFE285"/>
+      </svg>`,
+
+    music_notes: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-bob a1">
+          <path d="M26 76 V52 L44 47 V70" stroke="#7E4D6B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="21" cy="76" rx="6" ry="4.5" transform="rotate(-16 21 76)" fill="#F4A2C2" stroke="#7E4D6B" stroke-width="2.2"/>
+          <ellipse cx="39" cy="70" rx="6" ry="4.5" transform="rotate(-16 39 70)" fill="#F4A2C2" stroke="#7E4D6B" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a2">
+          <path d="M186 72 V46 C192 48, 198 52, 196 58" stroke="#5A4B8A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="181" cy="72" rx="6.2" ry="4.6" transform="rotate(-16 181 72)" fill="#C8B6F4" stroke="#5A4B8A" stroke-width="2.2"/>
+        </g>
+        <g class="aura-bob a3">
+          <path d="M30 144 V122 C35 124, 40 127, 39 132" stroke="#4D7866" stroke-width="2.8" stroke-linecap="round"/>
+          <ellipse cx="25" cy="144" rx="5.5" ry="4.2" transform="rotate(-16 25 144)" fill="#A9E0C8" stroke="#4D7866" stroke-width="2"/>
+        </g>
+        <g class="aura-bob a1">
+          <path d="M180 140 V120 L196 116 V135" stroke="#7E4D6B" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="175" cy="140" rx="5.5" ry="4.2" transform="rotate(-16 175 140)" fill="#FBD1A2" stroke="#7E4D6B" stroke-width="2"/>
+          <ellipse cx="191" cy="135" rx="5.5" ry="4.2" transform="rotate(-16 191 135)" fill="#FBD1A2" stroke="#7E4D6B" stroke-width="2"/>
+        </g>
       </svg>`,
 
     fairy_wings: `
@@ -422,18 +713,51 @@
 
     tiny_bird: `
       <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <g class="aura-bob a1" transform="translate(178 68)">
-          <path d="M18 6 L28 0 L24 11 Z" fill="#9BC8ED" stroke="#466580" stroke-width="2.2" stroke-linejoin="round"/>
-          <ellipse cx="0" cy="4" rx="18" ry="15" fill="#B5DBFA" stroke="#466580" stroke-width="2.6"/>
-          <ellipse cx="-2" cy="9" rx="11" ry="8" fill="#EBF6FF"/>
-          <path d="M2 2 C10 -2, 16 4, 11 11 C6 13, 0 9, 2 2 Z" fill="#8EBAE0" stroke="#466580" stroke-width="2"/>
-          <polygon points="-17,3 -25,6 -16,9" fill="#F5BA54" stroke="#7A561E" stroke-width="2" stroke-linejoin="round"/>
-          <circle cx="-9" cy="0" r="2.6" fill="#3B2E36"/>
-          <circle cx="-9.8" cy="-0.8" r="0.9" fill="#FFFFFF"/>
-          <ellipse cx="-6" cy="5" rx="3.2" ry="1.8" fill="#F5A6BC" opacity="0.7"/>
-          <path d="M-2 -11 C-4 -16, 1 -17, 3 -12" stroke="#466580" stroke-width="2" stroke-linecap="round"/>
+        <g class="aura-bob a1">
+          <g transform="translate(178 68)">
+            <path d="M18 6 L28 0 L24 11 Z" fill="#9BC8ED" stroke="#466580" stroke-width="2.2" stroke-linejoin="round"/>
+            <ellipse cx="0" cy="4" rx="18" ry="15" fill="#B5DBFA" stroke="#466580" stroke-width="2.6"/>
+            <ellipse cx="-2" cy="9" rx="11" ry="8" fill="#EBF6FF"/>
+            <path d="M2 2 C10 -2, 16 4, 11 11 C6 13, 0 9, 2 2 Z" fill="#8EBAE0" stroke="#466580" stroke-width="2"/>
+            <polygon points="-17,3 -25,6 -16,9" fill="#F5BA54" stroke="#7A561E" stroke-width="2" stroke-linejoin="round"/>
+            <circle cx="-9" cy="0" r="2.6" fill="#3B2E36"/>
+            <circle cx="-9.8" cy="-0.8" r="0.9" fill="#FFFFFF"/>
+            <ellipse cx="-6" cy="5" rx="3.2" ry="1.8" fill="#F5A6BC" opacity="0.7"/>
+            <path d="M-2 -11 C-4 -16, 1 -17, 3 -12" stroke="#466580" stroke-width="2" stroke-linecap="round"/>
+          </g>
         </g>
         <path d="M150 56 C146 53, 144 50, 146 48 C147 47, 149 48, 150 49 C151 48, 153 47, 154 48 C156 50, 154 53, 150 56 Z" fill="#F49CB8"/>
+      </svg>`,
+
+    snow_halo: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g class="aura-twinkle a1">
+          <g transform="translate(34 60)">
+            <path d="M0 -13 V13 M-11 -6.5 L11 6.5 M11 -6.5 L-11 6.5" stroke="#85BAE5" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="0" cy="0" r="3.5" fill="#FFFFFF" stroke="#6E9EC7" stroke-width="1.6"/>
+          </g>
+        </g>
+        <g class="aura-twinkle a2">
+          <g transform="translate(186 64)">
+            <path d="M0 -11 V11 M-9.5 -5.5 L9.5 5.5 M9.5 -5.5 L-9.5 5.5" stroke="#99C8EE" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="0" cy="0" r="3" fill="#FFFFFF" stroke="#6E9EC7" stroke-width="1.5"/>
+          </g>
+        </g>
+        <g class="aura-twinkle a3">
+          <g transform="translate(26 138)">
+            <path d="M0 -10 V10 M-8.5 -5 L8.5 5 M8.5 -5 L-8.5 5" stroke="#85BAE5" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="0" cy="0" r="2.6" fill="#FFFFFF"/>
+          </g>
+        </g>
+        <g class="aura-twinkle a1">
+          <g transform="translate(190 138)">
+            <path d="M0 -12 V12 M-10 -6 L10 6 M10 -6 L-10 6" stroke="#85BAE5" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="0" cy="0" r="3" fill="#FFFFFF" stroke="#6E9EC7" stroke-width="1.5"/>
+          </g>
+        </g>
+        <circle cx="52" cy="96" r="3.5" fill="#E3F4FF"/>
+        <circle cx="170" cy="98" r="3.5" fill="#E3F4FF"/>
+        <circle cx="62" cy="34" r="3" fill="#FFFFFF"/>
       </svg>`,
 
     rainbow_arc: `
@@ -468,6 +792,15 @@
         <circle cx="170" cy="40" r="3.5" fill="#FFE0EC"/>
       </svg>`,
 
+    sun_halo: `
+      <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="110" cy="110" r="72" fill="rgba(255,232,148,0.28)"/>
+        <g class="aura-spin-slow">
+          <circle cx="110" cy="110" r="82" stroke="#F8D26A" stroke-width="3.2" stroke-dasharray="14 10" opacity="0.82"/>
+          <path d="M110 14 V30 M110 190 V206 M14 110 H30 M190 110 H206 M42 42 L53 53 M167 167 L178 178 M178 42 L167 53 M53 167 L42 178" stroke="#F5C34C" stroke-width="4" stroke-linecap="round" opacity="0.88"/>
+        </g>
+      </svg>`,
+
     galaxy_halo: `
       <svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="110" cy="108" r="88" stroke="#D5C8F5" stroke-width="3.2" stroke-dasharray="10 8" opacity="0.8"/>
@@ -497,10 +830,10 @@
   };
 
   // =========================================================================
-  // 10 Bespoke Room Decor SVGs (3 top, 3 left, 4 right)
+  // 21 Bespoke Room Decor SVGs (7 Top, 7 Left, 7 Right)
   // =========================================================================
   const DECOR_SVGS = {
-    // --- TOP (3) ---
+    // --- TOP (7) ---
     fairy_garland: `
       <svg viewBox="0 0 260 64" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M4 10 Q65 44 130 20 Q195 44 256 10" stroke="#7A6258" stroke-width="2.8" stroke-linecap="round"/>
@@ -523,6 +856,53 @@
         <polygon points="212,24 236,18 227,44" fill="#F5B4C8" stroke="#7A4C5B" stroke-width="2" stroke-linejoin="round"/>
       </svg>`,
 
+    cloud_mobile: `
+      <svg viewBox="0 0 260 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M42 0 V24 M130 0 V18 M218 0 V24" stroke="#9AAEC7" stroke-width="2" stroke-linecap="round"/>
+        <path d="M18 32 C14 25, 22 18, 30 22 C35 14, 49 15, 53 23 C61 22, 65 30, 60 36 H22 C19 36, 18 34, 18 32 Z" fill="#FFFFFF" stroke="#879EB8" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M104 28 C100 20, 108 13, 117 17 C122 9, 138 10, 143 18 C151 17, 156 26, 150 32 H109 C106 32, 105 30, 104 28 Z" fill="#FFFFFF" stroke="#879EB8" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M194 32 C190 25, 198 18, 206 22 C211 14, 225 15, 229 23 C237 22, 241 30, 236 36 H198 C195 36, 194 34, 194 32 Z" fill="#FFFFFF" stroke="#879EB8" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M40 36 V50 M130 32 V48 M216 36 V50" stroke="#D2B679" stroke-width="1.8" stroke-linecap="round"/>
+        <path class="decor-bulb b1" d="M40 48 L42.4 53 L48 53.7 L43.8 57.4 L44.9 63 L40 60.2 L35.1 63 L36.2 57.4 L32 53.7 L37.6 53 Z" fill="#FFE285" stroke="#9C7526" stroke-width="1.6"/>
+        <path class="decor-bulb b3" d="M126 48 A8 8 0 1 0 137 59 A6 6 0 1 1 126 48 Z" fill="#FFE285" stroke="#9C7526" stroke-width="1.6"/>
+        <path class="decor-bulb b5" d="M216 48 L218.4 53 L224 53.7 L219.8 57.4 L220.9 63 L216 60.2 L211.1 63 L212.2 57.4 L208 53.7 L213.6 53 Z" fill="#F9B5C9" stroke="#8A4B60" stroke-width="1.6"/>
+      </svg>`,
+
+    blossom_branch: `
+      <svg viewBox="0 0 220 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M0 12 C48 16, 98 28, 152 24 C174 22, 192 18, 206 14" stroke="#7A5648" stroke-width="5.2" stroke-linecap="round"/>
+        <path d="M58 21 C76 34, 92 44, 114 48" stroke="#7A5648" stroke-width="3.6" stroke-linecap="round"/>
+        <ellipse cx="38" cy="11" rx="9" ry="4.5" transform="rotate(-18 38 11)" fill="#8BBE82" stroke="#4D7346" stroke-width="1.8"/>
+        <ellipse cx="122" cy="19" rx="9" ry="4.5" transform="rotate(14 122 19)" fill="#8BBE82" stroke="#4D7346" stroke-width="1.8"/>
+        <ellipse cx="176" cy="24" rx="8.5" ry="4.2" transform="rotate(-16 176 24)" fill="#97C98E" stroke="#4D7346" stroke-width="1.8"/>
+        <g transform="translate(62 24)">
+          <circle cx="0" cy="-7" r="6" fill="#FBC4D6" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="7" cy="-2" r="6" fill="#FBC4D6" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="4" cy="6" r="6" fill="#FBC4D6" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-4" cy="6" r="6" fill="#FBC4D6" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-7" cy="-2" r="6" fill="#FBC4D6" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="0" cy="0" r="3.6" fill="#FDE185"/>
+        </g>
+        <g transform="translate(114 47)">
+          <circle cx="0" cy="-6" r="5.4" fill="#FFE6EE" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="6" cy="-2" r="5.4" fill="#FFE6EE" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="3.5" cy="5.5" r="5.4" fill="#FFE6EE" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-3.5" cy="5.5" r="5.4" fill="#FFE6EE" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-6" cy="-2" r="5.4" fill="#FFE6EE" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="0" cy="0" r="3.2" fill="#FDE185"/>
+        </g>
+        <g transform="translate(154 24)">
+          <circle cx="0" cy="-6.5" r="5.6" fill="#F9B5CB" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="6.5" cy="-2" r="5.6" fill="#F9B5CB" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="4" cy="5.5" r="5.6" fill="#F9B5CB" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-4" cy="5.5" r="5.6" fill="#F9B5CB" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="-6.5" cy="-2" r="5.6" fill="#F9B5CB" stroke="#8C4E62" stroke-width="1.8"/>
+          <circle cx="0" cy="0" r="3.4" fill="#FDE185"/>
+        </g>
+        <circle cx="92" cy="64" r="3" fill="#FBC4D6"/>
+        <circle cx="142" cy="48" r="2.6" fill="#FFE0EA"/>
+      </svg>`,
+
     dream_catcher: `
       <svg viewBox="0 0 120 116" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M60 4 V16" stroke="#8D6E62" stroke-width="2.6" stroke-linecap="round"/>
@@ -535,7 +915,47 @@
         <ellipse cx="74" cy="94" rx="5.5" ry="11" fill="#B5E0CE" stroke="#4D7563" stroke-width="1.8"/>
       </svg>`,
 
-    // --- LEFT (3) ---
+    paper_lanterns: `
+      <svg viewBox="0 0 260 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M4 10 Q130 34 256 10" stroke="#7A5D52" stroke-width="2.6" stroke-linecap="round"/>
+        <g class="decor-bulb b1" transform="translate(46 34)">
+          <circle cx="0" cy="0" r="14" fill="#F8B498" stroke="#7A4532" stroke-width="2.2"/>
+          <path d="M-8 -11 Q0 -4 -8 11 M8 -11 Q0 -4 8 11" stroke="#D98B6E" stroke-width="1.5"/>
+          <rect x="-5" y="-15" width="10" height="4" rx="1.5" fill="#7A4532"/>
+          <path d="M0 14 V22" stroke="#D98B6E" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g class="decor-bulb b3" transform="translate(102 41)">
+          <circle cx="0" cy="0" r="14" fill="#FBE39E" stroke="#856526" stroke-width="2.2"/>
+          <path d="M-8 -11 Q0 -4 -8 11 M8 -11 Q0 -4 8 11" stroke="#DFBE68" stroke-width="1.5"/>
+          <rect x="-5" y="-15" width="10" height="4" rx="1.5" fill="#856526"/>
+          <path d="M0 14 V22" stroke="#DFBE68" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g class="decor-bulb b4" transform="translate(158 41)">
+          <circle cx="0" cy="0" r="14" fill="#F8BDD0" stroke="#7D4457" stroke-width="2.2"/>
+          <path d="M-8 -11 Q0 -4 -8 11 M8 -11 Q0 -4 8 11" stroke="#DB92AA" stroke-width="1.5"/>
+          <rect x="-5" y="-15" width="10" height="4" rx="1.5" fill="#7D4457"/>
+          <path d="M0 14 V22" stroke="#DB92AA" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g class="decor-bulb b6" transform="translate(214 34)">
+          <circle cx="0" cy="0" r="14" fill="#BEE5D5" stroke="#487362" stroke-width="2.2"/>
+          <path d="M-8 -11 Q0 -4 -8 11 M8 -11 Q0 -4 8 11" stroke="#8BC4AE" stroke-width="1.5"/>
+          <rect x="-5" y="-15" width="10" height="4" rx="1.5" fill="#487362"/>
+          <path d="M0 14 V22" stroke="#8BC4AE" stroke-width="2" stroke-linecap="round"/>
+        </g>
+      </svg>`,
+
+    star_chimes: `
+      <svg viewBox="0 0 260 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22 4 Q130 22 238 4" stroke="#D5AE5A" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M52 10 V32 M96 14 V46 M130 15 V30 M164 14 V46 M208 10 V32" stroke="#D5AE5A" stroke-width="1.8" stroke-dasharray="3 3" stroke-linecap="round"/>
+        <path class="decor-bulb b1" d="M52 30 L55 36.5 L62 37.5 L57 42 L58 49 L52 45.5 L46 49 L47 42 L42 37.5 L49 36.5 Z" fill="#FFE694" stroke="#9C7324" stroke-width="1.8"/>
+        <path class="decor-bulb b2" d="M96 44 L98.5 49 L104 49.8 L100 53.5 L101 59 L96 56.2 L91 59 L92 53.5 L88 49.8 L93.5 49 Z" fill="#FFF3C4" stroke="#9C7324" stroke-width="1.6"/>
+        <path class="decor-bulb b3" d="M126 28 A10 10 0 1 0 140 42 A7.6 7.6 0 1 1 126 28 Z" fill="#FFE285" stroke="#9C7324" stroke-width="1.8"/>
+        <path class="decor-bulb b4" d="M164 44 L166.5 49 L172 49.8 L168 53.5 L169 59 L164 56.2 L159 59 L160 53.5 L156 49.8 L161.5 49 Z" fill="#FFF3C4" stroke="#9C7324" stroke-width="1.6"/>
+        <path class="decor-bulb b5" d="M208 30 L211 36.5 L218 37.5 L213 42 L214 49 L208 45.5 L202 49 L203 42 L198 37.5 L205 36.5 Z" fill="#FFE694" stroke="#9C7324" stroke-width="1.8"/>
+      </svg>`,
+
+    // --- LEFT (7) ---
     cozy_bed: `
       <svg viewBox="0 0 110 82" fill="none" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="55" cy="64" rx="46" ry="13" fill="rgba(75,52,58,0.12)"/>
@@ -555,6 +975,44 @@
         <rect x="24" y="58" width="48" height="10" rx="4" fill="#F0B49A" stroke="#7A4F3E" stroke-width="2.8"/>
       </svg>`,
 
+    plush_pillow: `
+      <svg viewBox="0 0 104 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="52" cy="80" rx="34" ry="7.5" fill="rgba(75,52,58,0.12)"/>
+        <path d="M52 78 C24 62, 12 46, 12 31 C12 18, 23 10, 35 12 C43 13, 49 18, 52 24 C55 18, 61 13, 69 12 C81 10, 92 18, 92 31 C92 46, 80 62, 52 78 Z" fill="#F5A7C0" stroke="#784255" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M52 71 C30 57, 20 44, 20 32 C20 23, 28 18, 36 19 C43 20, 48 25, 52 30 C56 25, 61 20, 68 19 C76 18, 84 23, 84 32 C84 44, 74 57, 52 71 Z" stroke="#FFD6E4" stroke-width="2.2" stroke-dasharray="4 4"/>
+        <path d="M28 28 C31 23, 37 22, 41 25" stroke="#FFF4F8" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+      </svg>`,
+
+    picnic_basket: `
+      <svg viewBox="0 0 110 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="55" cy="82" rx="40" ry="7" fill="rgba(75,52,58,0.12)"/>
+        <path d="M28 42 C28 14, 82 14, 82 42" stroke="#9C6F47" stroke-width="5" stroke-linecap="round"/>
+        <path d="M28 42 C28 14, 82 14, 82 42" stroke="#C99B6E" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M18 42 H92 L84 78 H26 Z" fill="#E0B482" stroke="#6E4D2F" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M20 53 H90 M23 64 H87 M42 42 V78 M68 42 V78" stroke="#BC8D5C" stroke-width="2.2"/>
+        <path d="M14 40 H96 L90 50 L78 44 L66 51 L55 44 L44 51 L32 44 L20 50 Z" fill="#F68B9E" stroke="#7A3C4A" stroke-width="2.4" stroke-linejoin="round"/>
+        <circle cx="44" cy="36" r="5" fill="#E35D6A" stroke="#6E2E36" stroke-width="1.8"/>
+        <circle cx="64" cy="35" r="5.5" fill="#92C77E" stroke="#456B3E" stroke-width="1.8"/>
+      </svg>`,
+
+    berry_stump: `
+      <svg viewBox="0 0 108 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="54" cy="82" rx="40" ry="7" fill="rgba(65,52,44,0.14)"/>
+        <path d="M26 38 H82 L88 78 C76 82, 32 82, 20 78 Z" fill="#B68056" stroke="#5E3E26" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M40 46 V74 M64 48 V75" stroke="#8C5D39" stroke-width="2.4" stroke-linecap="round"/>
+        <ellipse cx="54" cy="38" rx="30" ry="9" fill="#E7C298" stroke="#5E3E26" stroke-width="2.8"/>
+        <ellipse cx="54" cy="38" rx="18" ry="5" stroke="#C29466" stroke-width="1.8"/>
+        <path d="M18 76 C24 68, 34 68, 38 77 M70 77 C74 68, 84 68, 90 76" fill="#82B877" stroke="#466B3F" stroke-width="2.2" stroke-linejoin="round"/>
+        <g transform="translate(42 29)">
+          <ellipse cx="0" cy="4" rx="7" ry="8" fill="#D59A5E" stroke="#5E3E26" stroke-width="2"/>
+          <path d="M-8 0 C-8 -6, 8 -6, 8 0 Z" fill="#8C5A34" stroke="#5E3E26" stroke-width="2"/>
+        </g>
+        <g transform="translate(65 31)">
+          <circle cx="0" cy="3" r="6" fill="#EA6578" stroke="#702E38" stroke-width="2"/>
+          <path d="M-4 -2 L0 1 L4 -2" stroke="#5D8C54" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+      </svg>`,
+
     warm_lamp: `
       <svg viewBox="0 0 92 108" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="46" cy="46" r="38" fill="rgba(255,226,142,0.34)"/>
@@ -567,7 +1025,20 @@
         <path d="M24 60 H68" stroke="#FFE9A3" stroke-width="3" stroke-linecap="round"/>
       </svg>`,
 
-    // --- RIGHT (4) ---
+    snow_lantern: `
+      <svg viewBox="0 0 92 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="46" cy="58" r="36" fill="rgba(255,224,132,0.34)"/>
+        <ellipse cx="46" cy="99" rx="26" ry="6" fill="rgba(60,55,70,0.14)"/>
+        <circle cx="46" cy="14" r="7" stroke="#6E584A" stroke-width="3"/>
+        <path d="M24 34 L46 18 L68 34 Z" fill="#7E6659" stroke="#4D3D35" stroke-width="2.8" stroke-linejoin="round"/>
+        <rect x="26" y="34" width="40" height="48" rx="6" fill="#FFF4CC" stroke="#5E4A3E" stroke-width="3"/>
+        <path d="M46 34 V82 M26 58 H66" stroke="#8C715E" stroke-width="2.2" opacity="0.55"/>
+        <path d="M46 46 C52 54, 52 66, 46 70 C40 66, 40 54, 46 46 Z" fill="#F7B84A"/>
+        <path d="M46 53 C49 58, 49 64, 46 67 C43 64, 43 58, 46 53 Z" fill="#FFF9DB"/>
+        <rect x="20" y="82" width="52" height="12" rx="5" fill="#7E6659" stroke="#4D3D35" stroke-width="2.8"/>
+      </svg>`,
+
+    // --- RIGHT (7) ---
     food_bowl: `
       <svg viewBox="0 0 104 78" fill="none" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="52" cy="66" rx="40" ry="9" fill="rgba(75,52,58,0.12)"/>
@@ -577,6 +1048,17 @@
         <path d="M16 42 H88 L82 65 C76 70, 28 70, 22 65 Z" fill="#92C5B1" stroke="#44695A" stroke-width="3" stroke-linejoin="round"/>
         <ellipse cx="52" cy="42" rx="36" ry="7" fill="#B8DECE" stroke="#44695A" stroke-width="2.6"/>
         <path d="M52 60 C48 57, 46 54, 48 52 C50 50, 52 52, 52 53 C52 52, 54 50, 56 52 C58 54, 56 57, 52 60 Z" fill="#FFF8FA"/>
+      </svg>`,
+
+    tea_tray: `
+      <svg viewBox="0 0 108 86" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="54" cy="74" rx="44" ry="8" fill="rgba(75,52,58,0.12)"/>
+        <path d="M36 22 C33 16, 39 12, 36 7 M46 20 C43 14, 49 10, 46 5" stroke="#E0C8BC" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M52 38 C59 38, 61 52, 52 54" stroke="#6E4E5A" stroke-width="3" stroke-linecap="round"/>
+        <rect x="24" y="32" width="30" height="28" rx="7" fill="#F5C2D2" stroke="#6E4E5A" stroke-width="2.8"/>
+        <path d="M27 32 C31 24, 47 24, 51 32 Z" fill="#FFFDFB" stroke="#8C6E76" stroke-width="2"/>
+        <path d="M74 44 L77 50 L84 51 L79 55.5 L80 62 L74 58.8 L68 62 L69 55.5 L64 51 L71 50 Z" fill="#F2C06E" stroke="#7A5624" stroke-width="2.2" stroke-linejoin="round"/>
+        <rect x="10" y="60" width="88" height="12" rx="6" fill="#D9A87E" stroke="#6E4D32" stroke-width="2.8"/>
       </svg>`,
 
     mini_tree: `
@@ -605,6 +1087,35 @@
         <rect x="13" y="40" width="78" height="9" rx="4.5" fill="#ECC59C" stroke="#735437" stroke-width="2.8"/>
       </svg>`,
 
+    snowman_plush: `
+      <svg viewBox="0 0 96 108" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="48" cy="98" rx="28" ry="6" fill="rgba(60,70,90,0.14)"/>
+        <circle cx="48" cy="73" r="24" fill="#FFFFFF" stroke="#6E8299" stroke-width="2.8"/>
+        <circle cx="48" cy="41" r="17" fill="#FFFFFF" stroke="#6E8299" stroke-width="2.8"/>
+        <circle cx="48" cy="14" r="5" fill="#FFFDFB" stroke="#6E4452" stroke-width="2.2"/>
+        <path d="M32 30 C33 18, 40 14, 48 14 C56 14, 63 18, 64 30 Z" fill="#E67A92" stroke="#6E3544" stroke-width="2.6"/>
+        <rect x="29" y="27" width="38" height="7" rx="3.5" fill="#F8B5C6" stroke="#6E3544" stroke-width="2.2"/>
+        <circle cx="42" cy="40" r="2.2" fill="#3E3238"/>
+        <circle cx="54" cy="40" r="2.2" fill="#3E3238"/>
+        <polygon points="48,43 59,46 48,48" fill="#F0944B" stroke="#7A461C" stroke-width="1.6" stroke-linejoin="round"/>
+        <ellipse cx="38" cy="46" rx="3" ry="1.8" fill="#F7A8BE"/>
+        <ellipse cx="58" cy="46" rx="3" ry="1.8" fill="#F7A8BE"/>
+        <rect x="34" y="54" width="28" height="7" rx="3.5" fill="#8CC0DE" stroke="#48687D" stroke-width="2.2"/>
+        <circle cx="48" cy="70" r="2.5" fill="#5A4B52"/>
+        <circle cx="48" cy="80" r="2.5" fill="#5A4B52"/>
+      </svg>`,
+
+    gift_stack: `
+      <svg viewBox="0 0 104 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="52" cy="86" rx="38" ry="7" fill="rgba(75,52,58,0.12)"/>
+        <rect x="18" y="48" width="68" height="36" rx="7" fill="#F7B8CC" stroke="#7A4456" stroke-width="2.8"/>
+        <rect x="46" y="48" width="12" height="36" fill="#FCE292" stroke="#7A4456" stroke-width="2"/>
+        <rect x="14" y="42" width="76" height="11" rx="4.5" fill="#FCCAD9" stroke="#7A4456" stroke-width="2.6"/>
+        <rect x="30" y="18" width="44" height="26" rx="6" fill="#B5E0CD" stroke="#466E5E" stroke-width="2.6"/>
+        <rect x="47" y="18" width="10" height="26" fill="#F49CB8" stroke="#466E5E" stroke-width="2"/>
+        <path d="M52 18 C43 7, 34 11, 38 18 M52 18 C61 7, 70 11, 66 18" fill="#F49CB8" stroke="#7A4456" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`,
+
     treasure_chest: `
       <svg viewBox="0 0 104 86" fill="none" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="52" cy="76" rx="38" ry="7" fill="rgba(75,52,58,0.12)"/>
@@ -618,13 +1129,13 @@
       </svg>`,
   };
 
-  const BACK_AURA_KEYS = new Set(["angel_wings", "fairy_wings", "rainbow_arc", "galaxy_halo"]);
+  const BACK_AURA_KEYS = new Set(["angel_wings", "fairy_wings", "rainbow_arc", "sun_halo", "galaxy_halo"]);
 
   function getItemSvg(key) {
     return ACCESSORY_SVGS[key] || DECOR_SVGS[key] || "";
   }
 
-  // Render wings / rainbow / galaxy behind the pet sprite (z-index 1)
+  // Render wings / rainbow / sun / galaxy behind the pet sprite (z-index 1)
   function renderPetBackAuraHtml(pet, overrideEquipped) {
     if (!pet) return "";
     const eq = overrideEquipped || pet.wardrobe || {};
@@ -692,25 +1203,28 @@
     return layers.join("");
   }
 
-  // Render equipped room decor items (top, left, right) inside .pet-stage
+  // Render equipped room decor items (top, left, right) inside .pet-stage, respecting scene compatibility
   function renderRoomDecorHtml(pet, overrideEquipped) {
     if (!pet) return "";
     const eq = overrideEquipped || pet.wardrobe || {};
+    const scene = pet.scene || "none";
     const parts = [];
 
-    if (eq.top && eq.top !== "none" && DECOR_SVGS[eq.top]) {
-      const extraCls = eq.top === "dream_catcher" ? " is-dreamcatcher" : "";
+    if (eq.top && eq.top !== "none" && DECOR_SVGS[eq.top] && !getDecorConflict(eq.top, scene)) {
+      let extraCls = "";
+      if (eq.top === "dream_catcher") extraCls = " is-dreamcatcher";
+      else if (eq.top === "blossom_branch") extraCls = " is-blossom";
       parts.push(`<div class="room-decor-item zone-top${extraCls}" data-decor-key="${eq.top}" aria-hidden="true">${DECOR_SVGS[eq.top]}</div>`);
     }
-    if (eq.left && eq.left !== "none" && DECOR_SVGS[eq.left]) {
+    if (eq.left && eq.left !== "none" && DECOR_SVGS[eq.left] && !getDecorConflict(eq.left, scene)) {
       parts.push(`<div class="room-decor-item zone-left" data-decor-key="${eq.left}" aria-hidden="true">${DECOR_SVGS[eq.left]}</div>`);
     }
-    if (eq.right && eq.right !== "none" && DECOR_SVGS[eq.right]) {
+    if (eq.right && eq.right !== "none" && DECOR_SVGS[eq.right] && !getDecorConflict(eq.right, scene)) {
       parts.push(`<div class="room-decor-item zone-right" data-decor-key="${eq.right}" aria-hidden="true">${DECOR_SVGS[eq.right]}</div>`);
     }
 
     if (parts.length === 0) return "";
-    return `<div class="room-decor-layer" aria-hidden="true">${parts.join("")}</div>`;
+    return `<div class="room-decor-layer" data-scene="${scene}" aria-hidden="true">${parts.join("")}</div>`;
   }
 
   // =========================================================================
@@ -718,7 +1232,7 @@
   // =========================================================================
   function openWardrobeStudioSheet(ctx) {
     const { api, icons, esc, haptic, showToast, openSheet, getPet, onPetUpdated, initialTab } = ctx;
-    let activeTab = initialTab || "head"; // head | eyes | neck | room
+    let activeTab = initialTab || "head"; // head | eyes | aura | room
     let activeRoomZone = "left"; // left | right | top
     let wardrobeData = null;
     let saving = false;
@@ -747,27 +1261,32 @@
           if (!pet || !wardrobeData) return;
           const sum = wardrobeData.summary || {};
           if (subEl) {
-            subEl.textContent = `Открыто: ${sum.total_unlocked || 0} из ${sum.total_items || 40} · всё бесплатно за активность`;
+            subEl.textContent = `Открыто: ${sum.total_unlocked || 0} из ${sum.total_items || 66} · всё бесплатно за активность`;
           }
 
           const eq = wardrobeData.equipped || pet.wardrobe || {};
           const sceneImg = pet.scene_image_url || null;
+          const activeScene = pet.scene || wardrobeData.active_scene || "none";
           const isRoomTab = activeTab === "room";
           const currentSlotKey = isRoomTab ? activeRoomZone : activeTab;
           const items = (wardrobeData.slots && wardrobeData.slots[currentSlotKey]) || [];
           const equippedKey = eq[currentSlotKey] || "none";
 
           const tabs = [
-            { id: "head", label: "Голова", count: 10 },
-            { id: "eyes", label: "Очки", count: 10 },
-            { id: "aura", label: "Аура", count: 10 },
-            { id: "room", label: "Комната", count: 10 },
+            { id: "head", label: "Голова" },
+            { id: "eyes", label: "Очки" },
+            { id: "aura", label: "Аура" },
+            { id: "room", label: "Комната" },
           ];
 
+          const leftCount = ((wardrobeData.slots && wardrobeData.slots.left) || []).length || 7;
+          const rightCount = ((wardrobeData.slots && wardrobeData.slots.right) || []).length || 7;
+          const topCount = ((wardrobeData.slots && wardrobeData.slots.top) || []).length || 7;
+
           const roomZones = [
-            { id: "left", label: "Слева · 3" },
-            { id: "right", label: "Справа · 4" },
-            { id: "top", label: "Сверху · 3" },
+            { id: "left", label: `Слева · ${leftCount}` },
+            { id: "right", label: `Справа · ${rightCount}` },
+            { id: "top", label: `Сверху · ${topCount}` },
           ];
 
           root.innerHTML = `
@@ -808,7 +1327,7 @@
                       )
                       .join("")}
                   </div>
-                  <p class="wardrobe-zone-note">Можно сочетать до 3 предметов декора одновременно: сверху, слева и справа.</p>
+                  <p class="wardrobe-zone-note">Сочетайте до 3 предметов декора: слева, справа и сверху. Предметы подстраиваются под выбранную сцену.</p>
                 `
                 : ""
             }
@@ -830,32 +1349,42 @@
               ${items
                 .map((it) => {
                   const pct = Math.min(100, Math.round((it.progress / Math.max(1, it.target)) * 100));
+                  const conflictReason = isRoomTab ? (it.scene_conflict || getDecorConflict(it.key, activeScene)) : null;
+                  const conflictCls = conflictReason ? " scene-conflict" : "";
+                  let statusHtml = "";
+                  if (!it.unlocked) {
+                    statusHtml = `
+                      <div class="wardrobe-progress-wrap">
+                        <div class="wardrobe-progress-track"><span style="width:${pct}%"></span></div>
+                        <span class="wardrobe-progress-txt">${it.progress}/${it.target}</span>
+                      </div>
+                      <div class="wardrobe-card-hint">${esc(it.hint)}</div>
+                    `;
+                  } else if (conflictReason) {
+                    statusHtml = `
+                      <div class="wardrobe-card-status conflict">${it.is_equipped ? "Скрыто на этой сцене" : "Не для этой сцены"}</div>
+                      <div class="wardrobe-card-hint">${esc(conflictReason)}</div>
+                    `;
+                  } else {
+                    statusHtml = `<div class="wardrobe-card-status ${it.is_equipped ? "on" : ""}">${it.is_equipped ? (isRoomTab ? "Установлено" : "Надето") : (isRoomTab ? "Поставить" : "Надеть")}</div>`;
+                  }
                   return `
                     <button
                       type="button"
-                      class="wardrobe-card ${it.unlocked ? "unlocked" : "locked"} ${it.is_equipped ? "equipped" : ""}"
+                      class="wardrobe-card ${it.unlocked ? "unlocked" : "locked"} ${it.is_equipped && !conflictReason ? "equipped" : ""}${conflictCls}"
                       data-equip-slot="${currentSlotKey}"
                       data-equip-key="${esc(it.key)}"
                       data-unlocked="${it.unlocked ? "1" : "0"}"
                       data-hint="${esc(it.hint)}"
+                      data-conflict="${esc(conflictReason || "")}"
                     >
                       <div class="wardrobe-card-art">
                         ${getItemSvg(it.key)}
                         ${!it.unlocked ? `<span class="wardrobe-lock-pill">${icons.lock}</span>` : ""}
-                        ${it.is_equipped ? `<span class="wardrobe-check-pill">${icons.check}</span>` : ""}
+                        ${it.is_equipped && !conflictReason ? `<span class="wardrobe-check-pill">${icons.check}</span>` : ""}
                       </div>
                       <div class="wardrobe-card-title">${esc(it.title)}</div>
-                      ${
-                        it.unlocked
-                          ? `<div class="wardrobe-card-status ${it.is_equipped ? "on" : ""}">${it.is_equipped ? "Надето" : "Надеть"}</div>`
-                          : `
-                            <div class="wardrobe-progress-wrap">
-                              <div class="wardrobe-progress-track"><span style="width:${pct}%"></span></div>
-                              <span class="wardrobe-progress-txt">${it.progress}/${it.target}</span>
-                            </div>
-                            <div class="wardrobe-card-hint">${esc(it.hint)}</div>
-                          `
-                      }
+                      ${statusHtml}
                     </button>`;
                 })
                 .join("")}
@@ -884,16 +1413,21 @@
               const slot = btn.getAttribute("data-equip-slot");
               const key = btn.getAttribute("data-equip-key");
               const isUnlocked = key === "none" || btn.getAttribute("data-unlocked") === "1";
+              const conflictMsg = key === "none" ? "" : (btn.getAttribute("data-conflict") || "");
               if (!isUnlocked) {
                 haptic("notify", "warning");
                 showToast(`Как открыть: ${btn.getAttribute("data-hint")}`);
+                return;
+              }
+              if (conflictMsg) {
+                haptic("notify", "warning");
+                showToast(conflictMsg);
                 return;
               }
               if ((wardrobeData.equipped || {})[slot] === key) return;
 
               haptic("impact", "light");
               saving = true;
-              // Optimistic preview update
               wardrobeData.equipped[slot] = key;
               (wardrobeData.slots[slot] || []).forEach((x) => {
                 x.is_equipped = x.key === key;
@@ -936,9 +1470,11 @@
 
   window.HedgeWardrobe = {
     PET_ANCHORS,
+    SCENE_DECOR_CONFLICTS,
     ACCESSORY_SVGS,
     DECOR_SVGS,
     getAnchor,
+    getDecorConflict,
     getItemSvg,
     renderPetBackAuraHtml,
     renderPetAccessoriesHtml,
@@ -946,4 +1482,3 @@
     openWardrobeStudioSheet,
   };
 })();
-
