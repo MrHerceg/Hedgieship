@@ -1,6 +1,6 @@
 /* Hedgieship Pet Wardrobe (45 Accessories) & Room Decor (21 Items) — Shaded Storybook SVGs, Calibrated Anchors & Scene-Aware Placement */
 (function () {
-  // Calibrated normalized anchors (% of .pet-tap-rig square) verified visually against all 18 pet WebP sprites
+  // Calibrated normalized anchors (% of .pet-tap-rig square) verified visually against all 24 pet WebP sprites
   // Each anchor: { x, y, w } where x,y is center % and w is width % of the pet sprite box
   const PET_ANCHORS = {
     hedgehog: {
@@ -103,6 +103,40 @@
         head: { x: 41, y: 12, w: 35 },
         eyes: { x: 41, y: 34, w: 35 },
         neck: { x: 41, y: 52, w: 35 },
+      },
+    },
+    bunny: {
+      baby: {
+        head: { x: 50, y: 7, w: 38 },
+        eyes: { x: 50, y: 31, w: 40 },
+        neck: { x: 50, y: 50, w: 38 },
+      },
+      teen: {
+        head: { x: 50, y: 7, w: 36 },
+        eyes: { x: 50, y: 30, w: 38 },
+        neck: { x: 50, y: 48, w: 36 },
+      },
+      adult: {
+        head: { x: 50, y: 6, w: 34 },
+        eyes: { x: 50, y: 25, w: 36 },
+        neck: { x: 50, y: 44, w: 35 },
+      },
+    },
+    fox: {
+      baby: {
+        head: { x: 44, y: 11, w: 39 },
+        eyes: { x: 44, y: 39, w: 42 },
+        neck: { x: 44, y: 56, w: 38 },
+      },
+      teen: {
+        head: { x: 44, y: 10, w: 36 },
+        eyes: { x: 44, y: 35, w: 37 },
+        neck: { x: 44, y: 52, w: 36 },
+      },
+      adult: {
+        head: { x: 45, y: 10, w: 34 },
+        eyes: { x: 45, y: 31, w: 34 },
+        neck: { x: 45, y: 48, w: 34 },
       },
     },
   };

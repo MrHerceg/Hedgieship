@@ -38,6 +38,8 @@
     { id: "dog", label: "Собачка", sub: "Верный друг" },
     { id: "reindeer", label: "Оленёнок", sub: "Новогодний малыш" },
     { id: "squirrel", label: "Белочка", sub: "Любительница желудей" },
+    { id: "bunny", label: "Зайчик", sub: "Ценитель ягодок и яблок" },
+    { id: "fox", label: "Лисичка", sub: "Сладкоежка с какао" },
   ];
 
   const SCENE_CATALOG = [
@@ -70,6 +72,12 @@
       label: "Зимняя сказка",
       sub: "Домик Санты, сани и мягкий снег",
       image_url: "/static/assets/scenes/winter_village.webp",
+    },
+    {
+      id: "magic_forest",
+      label: "Сказочная роща",
+      sub: "Солнечная дубовая опушка и светлячки",
+      image_url: "/static/assets/scenes/magic_forest.webp",
     },
   ];
 
@@ -590,6 +598,35 @@
                 `<span class="scene-winter-flake" style="left:${f.x}%;--sz:${f.sz};--dur:${f.dur};--delay:${f.delay};--dx:${f.dx};"></span>`
             )
             .join("")}
+        </div>`;
+    }
+
+    if (sceneId === "magic_forest") {
+      const fireflies = [
+        { x: 15, y: 34, sz: "9px", dur: "4.6s", delay: "0s", dx: "12px", dy: "-10px" },
+        { x: 26, y: 46, sz: "7px", dur: "5.2s", delay: "-1.4s", dx: "-10px", dy: "-14px" },
+        { x: 35, y: 28, sz: "8px", dur: "4.9s", delay: "-2.7s", dx: "14px", dy: "8px" },
+        { x: 64, y: 31, sz: "9px", dur: "5.4s", delay: "-0.8s", dx: "-14px", dy: "-11px" },
+        { x: 75, y: 42, sz: "10px", dur: "4.4s", delay: "-2.1s", dx: "11px", dy: "-12px" },
+        { x: 84, y: 35, sz: "7px", dur: "5.8s", delay: "-3.5s", dx: "-12px", dy: "9px" },
+        { x: 20, y: 58, sz: "8px", dur: "5.1s", delay: "-1.9s", dx: "15px", dy: "-9px" },
+        { x: 80, y: 56, sz: "8px", dur: "4.7s", delay: "-3.1s", dx: "-13px", dy: "-10px" },
+        { x: 51, y: 44, sz: "6px", dur: "5.6s", delay: "-0.5s", dx: "9px", dy: "-12px" },
+      ];
+      return `
+        <div class="scene-fx-layer scene-fx-magic-forest" aria-hidden="true">
+          <span class="scene-sunbeam" style="left:28%;top:0%;width:24%;height:88%;--ang-a:-18deg;--ang-b:-12deg;--dur:9.2s;--delay:0s;"></span>
+          <span class="scene-sunbeam" style="left:48%;top:0%;width:22%;height:84%;--ang-a:16deg;--ang-b:22deg;--dur:9.8s;--delay:-3.4s;"></span>
+          ${fireflies
+            .map(
+              (ff) =>
+                `<span class="scene-forest-firefly" style="left:${ff.x}%;top:${ff.y}%;--sz:${ff.sz};--dur:${ff.dur};--delay:${ff.delay};--dx:${ff.dx};--dy:${ff.dy};"></span>`
+            )
+            .join("")}
+          <span class="scene-terrace-leaf" style="left:12%;top:12%;--sz:8px;--h:5px;--col:rgba(148,196,124,0.92);--dx1:18px;--dx2:-6px;--dx3:14px;--dur:7.2s;--delay:0s;"></span>
+          <span class="scene-terrace-leaf" style="left:24%;top:10%;--sz:7px;--h:5px;--col:rgba(232,196,104,0.92);--dx1:12px;--dx2:24px;--dx3:10px;--dur:8.1s;--delay:-2.9s;"></span>
+          <span class="scene-terrace-leaf" style="left:76%;top:11%;--sz:8px;--h:5px;--col:rgba(154,202,130,0.92);--dx1:-18px;--dx2:6px;--dx3:-14px;--dur:7.5s;--delay:-1.4s;"></span>
+          <span class="scene-terrace-leaf" style="left:87%;top:16%;--sz:7px;--h:4px;--col:rgba(238,186,112,0.9);--dx1:-14px;--dx2:-22px;--dx3:-8px;--dur:7.9s;--delay:-4.3s;"></span>
         </div>`;
     }
 

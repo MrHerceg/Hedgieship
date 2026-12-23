@@ -8031,6 +8031,47 @@ body.tg-fullscreen .m3-ribbon-track {
   top: 2px;
 }
 
+.room-decor-layer[data-scene="magic_forest"] .room-decor-item.zone-left {
+  left: 12px;
+  bottom: 34px;
+  width: 68px;
+}
+.room-decor-layer[data-scene="magic_forest"] .room-decor-item.zone-right {
+  right: 12px;
+  bottom: 34px;
+  width: 68px;
+}
+.room-decor-layer[data-scene="magic_forest"] .room-decor-item.zone-top {
+  width: 90%;
+  top: 0;
+}
+.room-decor-layer[data-scene="magic_forest"] .room-decor-item.zone-top.is-dreamcatcher {
+  left: 16px;
+  top: 44px;
+  width: 50px;
+}
+
+/* --- 6. Magic Forest: Glowing woodland fireflies --- */
+.scene-forest-firefly {
+  position: absolute;
+  width: var(--sz, 8px);
+  height: var(--sz, 8px);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 253, 214, 0.98) 0%,
+    rgba(255, 232, 130, 0.72) 42%,
+    rgba(255, 214, 102, 0) 76%
+  );
+  animation: forestFirefly var(--dur, 5s) ease-in-out var(--delay, 0s) infinite;
+}
+
+@keyframes forestFirefly {
+  0%, 100% { transform: translate(0, 0) scale(0.65); opacity: 0.25; }
+  45% { transform: translate(var(--dx, 12px), var(--dy, -10px)) scale(1.22); opacity: 1; }
+  78% { transform: translate(calc(var(--dx, 12px) * 0.4), calc(var(--dy, -10px) * 0.35)) scale(0.9); opacity: 0.6; }
+}
+
 .decor-bulb {
   animation: garlandTwinkle 2.8s ease-in-out infinite;
 }

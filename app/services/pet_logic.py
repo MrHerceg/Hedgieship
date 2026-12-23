@@ -28,7 +28,7 @@ from app.services.wardrobe_logic import get_equipped_dict
 TAPS_PER_PARTNER = 30
 MAX_FREEZES_PER_COUPLE = 3
 MAX_FREEZE_LOOKBACK_DAYS = 31
-SPECIES_ORDER = ("hedgehog", "bear", "cat", "dog", "reindeer", "squirrel")
+SPECIES_ORDER = ("hedgehog", "bear", "cat", "dog", "reindeer", "squirrel", "bunny", "fox")
 VALID_SPECIES = set(SPECIES_ORDER)
 STAGE_ORDER = ("baby", "teen", "adult")
 VALID_STAGES = set(STAGE_ORDER)
@@ -73,6 +73,14 @@ SPECIES_META = {
         "label": "Белочка",
         "description": "Ловкая любительница желудей",
     },
+    "bunny": {
+        "label": "Зайчик",
+        "description": "Ласковый ценитель ягодок и яблок",
+    },
+    "fox": {
+        "label": "Лисичка",
+        "description": "Уютная сладкоежка с какао и печеньем",
+    },
 }
 
 VALID_SCENES = {
@@ -82,6 +90,7 @@ VALID_SCENES = {
     "evening_terrace",
     "cafe_window",
     "winter_village",
+    "magic_forest",
 }
 
 SCENE_META = {
@@ -114,6 +123,11 @@ SCENE_META = {
         "label": "Зимняя сказка",
         "description": "Домик Санты, сани и мягкий снег",
         "image_url": "/static/assets/scenes/winter_village.webp",
+    },
+    "magic_forest": {
+        "label": "Сказочная роща",
+        "description": "Солнечная дубовая опушка с ягодами и светлячками",
+        "image_url": "/static/assets/scenes/magic_forest.webp",
     },
 }
 
